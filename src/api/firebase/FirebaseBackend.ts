@@ -20,6 +20,8 @@ import {
   onAuthStateChanged,
   signInWithCredential,
   signInWithPopup,
+  signInWithRedirect,
+  getRedirectResult,
   signOut as fbSignOut,
   type Auth,
   type User as FbUser,
@@ -286,11 +288,18 @@ export class FirebaseBackend implements Backend {
     this.fs = reused ? getFirestore(this.app) : initializeFirestore(this.app, { ignoreUndefinedProperties: true });
     this.db = getDatabase(this.app);
     if (emu && !reused) {
-      connectAuthEmulator(this.auth, 'http://127.0.0.1:9099', { disableWarnings: true });
+      // Use the same host name as the page (localhost vs 127.0.0.1): browsers wall off storage
+      // between different sites, and the emulator's sign-in hand-off relies on that storage.
+      const host = location.hostname === 'localhost' ? 'localhost' : '127.0.0.1';
+      connectAuthEmulator(this.auth, `http://${host}:9099`, { disableWarnings: true });
       connectFirestoreEmulator(this.fs, '127.0.0.1', 8080);
       connectDatabaseEmulator(this.db, '127.0.0.1', 9000);
     }
-    this.authReady = this.auth.authStateReady().then(() => this.auth.currentUser);
+    // Test mode signs in by redirect (see signInWithGooglePopup): pick up the result on return.
+    const redirect = emu
+      ? getRedirectResult(this.auth).catch((err) => console.warn('[firebase] redirect sign-in failed', friendlyFirebaseError(err).message))
+      : Promise.resolve();
+    this.authReady = redirect.then(() => this.auth.authStateReady()).then(() => this.auth.currentUser);
     onAuthStateChanged(this.auth, (u) => {
       if (!u && this.ready) window.dispatchEvent(new CustomEvent('pulse:auth-expired'));
     });
@@ -415,6 +424,13 @@ export class FirebaseBackend implements Backend {
     if (this.setupProblem) throw new ApiError(this.setupProblem);
     const provider = new GoogleAuthProvider();
     provider.setCustomParameters({ prompt: 'select_account' });
+    if (config.firebaseEmulators) {
+      // Test mode: go to the emulator's fake Google page in this same tab and come back.
+      // Its pop-up version only works if the pop-up can reach back into this tab, which
+      // fails in embedded browsers (like an app's preview pane) that open pop-ups separately.
+      await this.guard(() => signInWithRedirect(this.auth, provider));
+      return new Promise<void>(() => {}); // the page is navigating away
+    }
     const cred = await this.guard(() => signInWithPopup(this.auth, provider));
     this.uid = cred.user.uid;
   }

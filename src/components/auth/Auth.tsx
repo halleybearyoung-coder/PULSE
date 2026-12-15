@@ -32,7 +32,12 @@ export function Login() {
   const [name, setName] = useState('');
   const [emuName, setEmuName] = useState('');
   const popup = backend.signInWithGooglePopup?.bind(backend);
-  const setupProblem = backend.setupProblem ?? null;
+  const emulatorsDown = useEmulatorsDown();
+  const setupProblem =
+    backend.setupProblem ??
+    (emulatorsDown
+      ? "The local test Firebase isn't running, so sign-in can't work yet. Start it with \"npm run emulators\" (needs Java 21+), then reload this page."
+      : null);
 
   const signIn = async (fn: () => Promise<void>) => {
     setBusy(true);
@@ -155,7 +160,7 @@ export function Login() {
           <p className="muted small">Tip: open another tab and sign in as someone else to chat or call between them.</p>
         </>
       )}
-      {config.firebaseEmulators && backend.signInWithEmulator && !busy && (
+      {config.firebaseEmulators && !emulatorsDown && backend.signInWithEmulator && !busy && (
         <>
           <div className="or">
             <span>local emulator test accounts</span>
@@ -186,6 +191,27 @@ export function Login() {
       </p>
     </AuthShell>
   );
+}
+
+/** Test mode only: is the local Firebase emulator reachable? null while checking. */
+function useEmulatorsDown(): boolean | null {
+  const [down, setDown] = useState<boolean | null>(config.firebaseEmulators ? null : false);
+  useEffect(() => {
+    if (!config.firebaseEmulators) return;
+    let alive = true;
+    const check = () =>
+      fetch('http://127.0.0.1:9099/', { mode: 'no-cors' }).then(
+        () => alive && setDown(false),
+        () => alive && setDown(true),
+      );
+    void check();
+    const t = setInterval(check, 4000);
+    return () => {
+      alive = false;
+      clearInterval(t);
+    };
+  }, []);
+  return down;
 }
 
 export function Onboarding() {
