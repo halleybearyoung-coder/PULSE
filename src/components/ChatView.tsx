@@ -11,7 +11,7 @@ import { Composer } from './Composer';
 import { MemberList } from './MemberList';
 import { MessageItem, useMdContext } from './MessageItem';
 import { ProfileBody } from './ProfileCard';
-import { Avatar, IconButton, Spinner } from './ui';
+import { Avatar, IconButton, Spinner, VerifiedMark } from './ui';
 
 export function ChatView({ channelId }: { channelId: ID }) {
   const ch = useStore((s) => s.channels[channelId]);
@@ -66,6 +66,7 @@ export function ChatView({ channelId }: { channelId: ID }) {
             <h1 className="truncate" role="button" onClick={(e) => showProfile(partner.id, { x: e.clientX, y: e.clientY + 16 })}>
               {partner.displayName}
             </h1>
+            <VerifiedMark user={partner} size={18} />
             {partner.bot && <span className="tag">BOT</span>}
           </>
         ) : (
@@ -258,7 +259,9 @@ function ChannelIntro({ channelId }: { channelId: ID }) {
     return (
       <div className="channel-intro">
         <Avatar user={partner} size={80} />
-        <h2>{partner.displayName}</h2>
+        <h2>
+          {partner.displayName} <VerifiedMark user={partner} size={22} />
+        </h2>
         <h4>{partner.username}</h4>
         <p>
           This is the beginning of your direct message history with <b>{partner.displayName}</b>.

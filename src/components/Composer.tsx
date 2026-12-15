@@ -1,11 +1,10 @@
-import { CirclePlus, FileText, Smile, X, Gem, Lock } from 'lucide-react';
+import { CirclePlus, FileText, Smile, X, Gem } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type ClipboardEvent, type KeyboardEvent } from 'react';
 import { backend } from '../api/backend';
 import { replaceShortcodes } from '../lib/emoji';
 import { cls, formatBytes } from '../lib/format';
 import { limitsFor, PREMIUM_NAME } from '../lib/premium';
-import { cancelCarlPasscode, notifyTyping, openModal, sendMessage, setReplyingTo, submitCarlPasscode } from '../state/actions';
-import { CARL_CHANNEL_ID } from '../lib/carl';
+import { notifyTyping, openModal, sendMessage, setReplyingTo } from '../state/actions';
 import { channelLabel, toast, useStore } from '../state/store';
 import type { Attachment, ID, User } from '../types';
 import { EmojiPicker } from './EmojiPicker';
@@ -29,8 +28,6 @@ export function Composer({ channelId }: { channelId: ID }) {
   const replyId = useStore((s) => s.replyingTo[channelId] ?? null);
   const replyMsg = useStore((s) => (replyId ? s.messages[channelId]?.find((m) => m.id === replyId) : undefined));
   const typing = useStore((s) => s.typing[channelId]);
-  const awaitingPass = useStore((s) => s.carlAwaitingPasscode && channelId === CARL_CHANNEL_ID);
-  const [pass, setPass] = useState('');
   const [text, setText] = useState(() => drafts.get(channelId) ?? '');
   const [uploads, setUploads] = useState<Upload[]>([]);
   const [emoji, setEmoji] = useState<{ x: number; y: number } | null>(null);
@@ -200,47 +197,6 @@ export function Composer({ channelId }: { channelId: ID }) {
       addFiles(files);
     }
   };
-
-  if (awaitingPass) {
-    return (
-      <div className="composer-wrap">
-        <form
-          className="composer passcode-box"
-          onSubmit={(e) => {
-            e.preventDefault();
-            const value = pass;
-            setPass('');
-            if (value) void submitCarlPasscode(value);
-          }}
-        >
-          <Lock size={18} />
-          <input
-            id="carl-passcode"
-            type="password"
-            autoFocus
-            autoComplete="off"
-            placeholder="Developer passcode"
-            value={pass}
-            onChange={(e) => setPass(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Escape') {
-                e.stopPropagation();
-                setPass('');
-                cancelCarlPasscode();
-              }
-            }}
-          />
-          <button type="button" className="btn ghost small" onClick={() => (setPass(''), cancelCarlPasscode())}>
-            Cancel
-          </button>
-          <button className="btn primary small" disabled={!pass}>
-            Unlock
-          </button>
-        </form>
-        <div className="typing-line" />
-      </div>
-    );
-  }
 
   const placeholder = ch.type === 'dm' ? `Message @${channelLabel(ch, users, me.id)}` : `Message #${ch.name}`;
   const over = text.length - limits.maxMessageLength;

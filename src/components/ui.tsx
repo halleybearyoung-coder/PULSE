@@ -61,6 +61,19 @@ export function ServerIcon({ server, size = 48 }: { server: Pick<Server, 'id' | 
   );
 }
 
+/** The blue verified check. Only Firebase itself can give someone the 'verified' badge. */
+export function VerifiedMark({ user, size = 16 }: { user: Pick<User, 'badges'> | undefined | null; size?: number }) {
+  if (!user?.badges?.includes('verified')) return null;
+  return (
+    <span className="verified-mark" data-tip="Verified" aria-label="Verified" role="img">
+      <svg width={size} height={size} viewBox="0 0 16 16" aria-hidden="true">
+        <rect width="16" height="16" rx="3.5" fill="#1d9bf0" />
+        <path d="M4.2 8.3 6.9 11 11.9 5.4" fill="none" stroke="#fff" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+      </svg>
+    </span>
+  );
+}
+
 export function BadgeIcons({ user, serverOwner }: { user: User; serverOwner?: boolean }) {
   const badges: { key: Badge; icon: ReactNode; label: string }[] = [];
   if (serverOwner) badges.push({ key: 'owner', icon: <Crown size={16} />, label: 'Server Owner' });
@@ -69,6 +82,7 @@ export function BadgeIcons({ user, serverOwner }: { user: User; serverOwner?: bo
       badges.push({ key: b, icon: <Gem size={16} />, label: user.premiumSince ? `${PREMIUM_NAME} since ${formatShortDate(user.premiumSince)}` : PREMIUM_NAME });
     if (b === 'early') badges.push({ key: b, icon: <Sparkles size={16} />, label: 'Early Supporter' });
     if (b === 'bot') badges.push({ key: b, icon: <Bot size={16} />, label: 'Bot' });
+    if (b === 'verified') badges.push({ key: b, icon: <VerifiedMark user={user} />, label: 'Verified' });
   }
   if (!badges.length) return null;
   return (

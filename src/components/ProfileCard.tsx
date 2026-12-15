@@ -7,7 +7,7 @@ import { callUser, confirmAction, openDM, openModal, run } from '../state/action
 import { set, useStore } from '../state/store';
 import type { User } from '../types';
 import { useMdContext } from './MessageItem';
-import { Avatar, BadgeIcons, Popover } from './ui';
+import { Avatar, BadgeIcons, Popover, VerifiedMark } from './ui';
 
 export function profileTheme(user: Pick<User, 'premium' | 'themeColors' | 'accentColor' | 'bannerUrl'>): { banner: CSSProperties; card: CSSProperties; themed: boolean } {
   const themed = user.premium === 'full' && !!user.themeColors;
@@ -42,7 +42,9 @@ export function ProfileBody({ user, variant, serverId }: { user: User; variant: 
       </div>
       <div className="profile-inner">
         <div className="profile-names">
-          <h3>{user.displayName}</h3>
+          <h3>
+            {user.displayName} <VerifiedMark user={user} size={18} />
+          </h3>
           <div className="profile-handle">
             <span>{user.username}</span>
             {user.pronouns && (

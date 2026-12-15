@@ -110,10 +110,11 @@ export interface Backend {
 export type GatewayStatus = 'connecting' | 'connected' | 'reconnecting' | 'closed';
 
 export interface DevTools {
-  /** Whether you've set your developer password yet. */
-  hasDevPassword(): Promise<boolean>;
-  setDevPassword(password: string): Promise<void>;
-  checkDevPassword(password: string): Promise<boolean>;
+  /**
+   * True if these digits are the secret developer code and this is the developer account.
+   * The code is kept in Firebase; Firebase's rules do the comparing, never this website.
+   */
+  checkSecretCode(digits: string): Promise<boolean>;
   generateSurgeCodes(input: { tier: Exclude<PremiumTier, 'none'>; expiresAt: number; count: number; length: number; usernames: string[] }): Promise<string[]>;
   listSurgeCodes(): Promise<AccessCode[]>;
   revokeSurgeCode(code: string): Promise<void>;

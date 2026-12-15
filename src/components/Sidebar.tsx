@@ -31,7 +31,7 @@ import { PREMIUM_NAME } from '../lib/premium';
 import { confirmAction, goHome, openModal, run, selectChannel, showProfile } from '../state/actions';
 import { channelLabel, dmPartner, sortedServerChannels, useStore } from '../state/store';
 import type { Channel, ID, StatusSetting } from '../types';
-import { Avatar, IconButton, Menu, PresenceDot, presenceLabel, type MenuItem } from './ui';
+import { Avatar, IconButton, Menu, PresenceDot, presenceLabel, type MenuItem, VerifiedMark } from './ui';
 
 // ── Server channels ───────────────────────────────────
 
@@ -268,7 +268,10 @@ export function DMSidebar() {
             >
               <Avatar user={partner} size={32} presence />
               <div className="dm-row-text">
-                <span className="truncate">{channelLabel(c, users, me.id)}</span>
+                <span className="dm-name">
+                  <span className="truncate">{channelLabel(c, users, me.id)}</span>
+                  <VerifiedMark user={partner} size={14} />
+                </span>
                 {inCall ? <small className="in-call">In a call</small> : partner.customStatus && <small className="truncate">{partner.customStatus}</small>}
               </div>
               {(mentions[c.id] ?? 0) > 0 && <span className="count-badge">{mentions[c.id]}</span>}

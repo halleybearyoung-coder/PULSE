@@ -3,8 +3,7 @@ import { AuthError } from '../api/errors';
 import { callManager } from '../calls/CallManager';
 import { newId } from '../lib/id';
 import { ringer } from '../lib/sounds';
-import { CARL_CHANNEL_ID, CARL_USER_ID, isDevSecret } from '../lib/carl';
-import { DEV_UNLOCK_KEY } from '../lib/devPassword';
+import { CARL_CHANNEL_ID, CARL_USER_ID, devCodeDigits } from '../lib/carl';
 import type { Attachment, ID, Message } from '../types';
 import { applyEvent, get, persistUiPrefs, resetStore, set, sortedServerChannels, toast, type Modal } from './store';
 
@@ -207,46 +206,31 @@ function localMessage(authorId: ID, content: string) {
   });
 }
 
-export function cancelCarlPasscode() {
-  set({ carlAwaitingPasscode: false });
-  localMessage(CARL_USER_ID, 'Okay, never mind. 👍');
-}
-
-export async function submitCarlPasscode(passcode: string) {
+/**
+ * The developer sent CARL BOT something shaped like the secret code. Firebase compares it with
+ * the code it keeps (the website never knows it). Returns true if it was the code.
+ */
+async function tryDevCode(content: string): Promise<boolean> {
   const s = get();
-  set({ carlAwaitingPasscode: false });
-  localMessage(s.me?.id ?? '', '••••••••');
-  const dev = backend.dev;
-  if (!s.me?.admin || !dev) {
-    localMessage(CARL_USER_ID, "That only works on the app developer's account.");
-    return;
+  const digits = devCodeDigits(content);
+  if (!digits || !s.me?.admin || !backend.dev) return false;
+  let ok = false;
+  try {
+    ok = await backend.dev.checkSecretCode(digits);
+  } catch (err) {
+    console.warn('[dev code]', err);
   }
-  if (!(await dev.hasDevPassword())) {
-    localMessage(CARL_USER_ID, 'No developer passcode is set yet. Set one in **Settings → Developer** first.');
-    return;
-  }
-  if (await dev.checkDevPassword(passcode)) {
-    try {
-      sessionStorage.setItem(DEV_UNLOCK_KEY, s.me.id);
-    } catch {
-      /* private mode */
-    }
-    localMessage(CARL_USER_ID, '✅ **Developer mode unlocked.** Opening the developer panel…');
-    setTimeout(() => openModal({ kind: 'settings', tab: 'developer' }), 900);
-  } else {
-    localMessage(CARL_USER_ID, "❌ That's not the developer passcode.");
-  }
+  if (!ok) return false;
+  localMessage(s.me.id, '•'.repeat(digits.length));
+  localMessage(CARL_USER_ID, '✅ **Developer mode unlocked.** Opening the developer panel…');
+  setTimeout(() => openModal({ kind: 'settings', tab: 'developer' }), 900);
+  return true;
 }
 
 export async function sendMessage(channelId: ID, content: string, attachments: Attachment[] = []) {
   const s = get();
   if (!s.me) return;
-  if (channelId === CARL_CHANNEL_ID && attachments.length === 0 && isDevSecret(content)) {
-    localMessage(s.me.id, content.trim());
-    localMessage(CARL_USER_ID, '🔐 Secret code accepted. Type the developer passcode below.');
-    set({ carlAwaitingPasscode: true });
-    return;
-  }
+  if (channelId === CARL_CHANNEL_ID && attachments.length === 0 && (await tryDevCode(content))) return;
   const nonce = newId();
   const replyToId = s.replyingTo[channelId] ?? null;
   const optimistic: Message & { pending: boolean } = {

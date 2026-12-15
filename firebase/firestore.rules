@@ -118,15 +118,25 @@ service cloud.firestore {
     }
 
     // ── developer: admins, Surge codes ───────────────────
+    // Who the developer is. create / update / delete: Firebase console only.
     match /admins/{uid} {
       allow get: if signedIn() && me() == uid;
-      // Only the hash of the developer password is stored (see src/lib/devPassword.ts).
-      allow update: if signedIn() && me() == uid
-        && onlyChanged(['devSalt', 'devHash', 'devIter'])
-        && request.resource.data.devSalt is string
-        && request.resource.data.devHash is string
-        && request.resource.data.devIter is int;
-      // create / delete: Firebase console only
+
+      // Sending the secret code to CARL BOT. Accepted only from the developer, and only when
+      // `code` matches the secret kept in /config/dev, which no browser can read.
+      match /unlocks/{id} {
+        allow create: if signedIn() && me() == uid && isAdmin()
+          && request.resource.data.keys().hasOnly(['code', 'at'])
+          && request.resource.data.code is string
+          && request.resource.data.code == get(/databases/$(database)/documents/config/dev).data.secretCode
+          && request.resource.data.at is int;
+      }
+    }
+
+    // App secrets (the developer code). Never readable or writable from the app; only Firebase's
+    // own rules read it, to compare.
+    match /config/{doc} {
+      allow read, write: if false;
     }
 
     match /accessCodes/{code} {

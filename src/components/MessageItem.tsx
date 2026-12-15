@@ -9,7 +9,7 @@ import { confirmAction, discardFailed, openModal, run, setReplyingTo, showProfil
 import { mentionsMe, useStore, type UIMessage } from '../state/store';
 import type { Attachment, User } from '../types';
 import { EmojiPicker } from './EmojiPicker';
-import { Avatar } from './ui';
+import { Avatar, VerifiedMark } from './ui';
 
 export function useMdContext(): MdContext {
   const users = useStore((s) => s.users);
@@ -136,6 +136,7 @@ export const MessageItem = memo(function MessageItem({
               <span className="author" role="button" onClick={(e) => author && openProfileAt(author.id, e.currentTarget, serverId)}>
                 {name}
               </span>
+              <VerifiedMark user={author} />
               {author?.bot && <span className="tag">BOT</span>}
               {author && author.premium !== 'none' && (
                 <span className="premium-mark" data-tip={`${PREMIUM_NAME} subscriber`}>

@@ -8,7 +8,7 @@ export type Presence = 'online' | 'idle' | 'dnd' | 'offline';
 export type StatusSetting = 'online' | 'idle' | 'dnd' | 'invisible';
 /** Premium ("Surge") tier. */
 export type PremiumTier = 'none' | 'basic' | 'full';
-export type Badge = 'premium' | 'early' | 'staff' | 'bot' | 'owner';
+export type Badge = 'premium' | 'early' | 'staff' | 'bot' | 'owner' | 'verified';
 
 /** Public profile: what other people can see. */
 export interface User {

@@ -34,6 +34,7 @@ import {
 import {
   arrayRemove,
   arrayUnion,
+  addDoc,
   collection,
   connectFirestoreEmulator,
   deleteDoc,
@@ -77,8 +78,7 @@ import {
 import { getDownloadURL, getStorage, ref as storageRef, uploadBytes } from 'firebase/storage';
 import { config } from '../../config';
 import { accessCode, colorFor, inviteCode, newId } from '../../lib/id';
-import { hashDevPassword, verifyDevPassword } from '../../lib/devPassword';
-import { CARL_CHANNEL_ID, CARL_MODEL, CARL_SYSTEM_PROMPT, CARL_USER_ID, carlUser } from '../../lib/carl';
+import { CARL_CHANNEL_ID, CARL_FALLBACK_MODEL, CARL_MODEL, CARL_SYSTEM_PROMPT, CARL_USER_ID, carlUser } from '../../lib/carl';
 import { compressImage, imageSize } from '../../lib/image';
 import { parseInviteCode } from '../../lib/invite';
 import { limitsFor, PLANS, PREMIUM_NAME, validateUsername } from '../../lib/premium';
@@ -240,14 +240,27 @@ export function friendlyFirebaseError(err: unknown, denied?: string): ApiError {
 }
 
 /** What Carl says when Gemini can't answer. */
+/** Gemini's HTTP status for an error (0 if it never answered). */
+function aiStatus(err: unknown): number {
+  return (err as { customErrorData?: { status?: number } })?.customErrorData?.status ?? 0;
+}
+/** The error's own words, without the request URL (which mentions "models/…:generateContent"). */
+function aiMessage(err: unknown): string {
+  return String((err as { message?: string })?.message ?? err).replace(/https?:\/\/\S+/g, '');
+}
+
 function carlTrouble(err: unknown): string {
-  const text = `${(err as { code?: string })?.code ?? ''} ${(err as { message?: string })?.message ?? err}`;
-  if (/429|quota|RESOURCE_EXHAUSTED|rate/i.test(text)) return "I'm getting a lot of questions right now. Try me again in a minute! 🤖";
-  if (/SERVICE_DISABLED|not been used|api-not-enabled|firebasevertexai|generativelanguage|PERMISSION_DENIED|403/i.test(text))
+  const status = aiStatus(err);
+  const text = aiMessage(err);
+  if (status === 429 || /RESOURCE_EXHAUSTED|quota/i.test(text)) return "I'm getting a lot of questions right now. Try me again in a minute! 🤖";
+  if (status === 401 && /App Check/i.test(text))
+    return "Firebase App Check is blocking me. The app's developer needs to set up App Check (or switch its enforcement off for AI Logic).";
+  if (status === 403 || /SERVICE_DISABLED|has not been used|api-not-enabled/i.test(text))
     return "My brain isn't switched on yet. The app's developer needs to enable Firebase AI Logic (Gemini) for this project.";
-  if (/not found|404|model/i.test(text)) return "I can't reach my brain (that Gemini model isn't available). The app's developer can change it with VITE_CARL_MODEL.";
+  if (status === 404) return "I can't reach my brain (that Gemini model isn't available). The app's developer can change it with VITE_CARL_MODEL.";
   if (/took too long/i.test(text)) return 'Sorry, I took too long thinking about that. Try asking again?';
   if (/SAFETY|blocked/i.test(text)) return "I'd rather not answer that one. Ask me something else?";
+  if (status >= 500) return 'Gemini is having a hiccup. Try again in a moment?';
   return "Something went wrong on my end. Try again in a moment?";
 }
 
@@ -285,7 +298,8 @@ export class FirebaseBackend implements Backend {
   private userDocs = new Map<ID, UserDoc>();
   private priv: PrivateDoc | null = null;
   /** admins/{uid}: exists only for the app's developer accounts (made in the Firebase console). */
-  private adminDoc: { devSalt?: string; devHash?: string; devIter?: number } | null = null;
+  /** This account's /admins doc: present only for the app's developer (set in Firebase, never by the app). */
+  private adminDoc: { role?: string } | null = null;
   private connected = new Set<ID>();
   private statusOf = new Map<ID, PublicStatus>();
   private servers = new Map<ID, Server>();
@@ -1604,7 +1618,7 @@ export class FirebaseBackend implements Backend {
 
   // ── CARL BOT (Gemini via Firebase AI Logic) ───────────
 
-  private carlModel: GenerativeModel | null = null;
+  private carlModels = new Map<string, GenerativeModel>();
 
   /** Everyone gets a private DM with Carl. */
   private async addCarl(uid: ID) {
@@ -1627,15 +1641,31 @@ export class FirebaseBackend implements Backend {
     });
   }
 
-  private carl(): GenerativeModel {
+  private carl(model: string): GenerativeModel {
     // Firebase AI Logic keeps the Gemini API key on Google's servers, inside the Firebase
     // project. It is never part of this website's code.
-    this.carlModel ??= getGenerativeModel(getAI(this.app, { backend: new GoogleAIBackend() }), {
-      model: CARL_MODEL,
-      systemInstruction: CARL_SYSTEM_PROMPT,
-      generationConfig: { maxOutputTokens: 800, temperature: 0.7 },
-    });
-    return this.carlModel;
+    let m = this.carlModels.get(model);
+    if (!m) {
+      m = getGenerativeModel(getAI(this.app, { backend: new GoogleAIBackend() }), {
+        model,
+        systemInstruction: CARL_SYSTEM_PROMPT,
+        generationConfig: { maxOutputTokens: 800, temperature: 0.7 },
+      });
+      this.carlModels.set(model, m);
+    }
+    return m;
+  }
+
+  /** Ask the main model; if it's busy, retired or erroring, ask the lighter fallback model. */
+  private async askCarl(contents: Content[]) {
+    try {
+      return await withTimeout(this.carl(CARL_MODEL).generateContent({ contents }), 45_000, 'Carl took too long to answer.');
+    } catch (err) {
+      const status = aiStatus(err);
+      if (CARL_MODEL === CARL_FALLBACK_MODEL || !(status === 404 || status === 429 || status >= 500)) throw err;
+      console.warn('[carl] main model failed, trying the fallback', err);
+      return await withTimeout(this.carl(CARL_FALLBACK_MODEL).generateContent({ contents }), 45_000, 'Carl took too long to answer.');
+    }
   }
 
   private async carlReply(ch: Channel) {
@@ -1656,7 +1686,7 @@ export class FirebaseBackend implements Backend {
       }
       while (contents[0]?.role === 'model') contents.shift(); // Gemini wants the user to speak first
       if (!contents.length) return;
-      const res = await withTimeout(this.carl().generateContent({ contents }), 45_000, 'Carl took too long to answer.');
+      const res = await this.askCarl(contents);
       const text = res.response.text().trim() || "Hmm, I'm not sure what to say to that.";
       await this.postMessage(ch, text.slice(0, 7800), 'default', {}, CARL_USER_ID);
     } catch (err) {
@@ -1751,20 +1781,18 @@ export class FirebaseBackend implements Backend {
   }
 
   readonly dev: DevTools = {
-    hasDevPassword: async () => !!this.adminDoc?.devHash,
-
-    setDevPassword: async (password: string) => {
-      const uid = this.requireAdmin();
-      if (password.length < 8) throw new ApiError('Use at least 8 characters.');
-      const hashed = await hashDevPassword(password);
-      await this.guard(() => updateDoc(doc(this.fs, 'admins', uid), hashed), 'Only the developer account can do this.');
-      this.adminDoc = { ...this.adminDoc, ...hashed };
-    },
-
-    checkDevPassword: async (password: string) => {
-      const a = this.adminDoc;
-      if (!a?.devHash || !a.devSalt || !a.devIter) return false;
-      return verifyDevPassword(password, { devHash: a.devHash, devSalt: a.devSalt, devIter: a.devIter });
+    checkSecretCode: async (digits: string) => {
+      if (!this.adminDoc) return false;
+      const uid = this.requireUid();
+      // Firebase only accepts this write if `code` equals the secret in /config/dev, which no
+      // browser can read. A refusal just means "not the code".
+      try {
+        await addDoc(collection(this.fs, 'admins', uid, 'unlocks'), { code: digits, at: Date.now() });
+        return true;
+      } catch (err) {
+        if ((err as { code?: string }).code === 'permission-denied') return false;
+        throw err;
+      }
     },
 
     generateSurgeCodes: async ({ tier, expiresAt, count, length, usernames }) => {

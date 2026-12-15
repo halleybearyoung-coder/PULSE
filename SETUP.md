@@ -107,9 +107,15 @@ The developer panel makes Surge codes and private-chat join codes. Only accounts
 1. Sign in to your published site, then open **Settings → My Account**. Under **Your user ID**, click **Copy**.
 2. In the Firebase console, go to **Firestore Database → Data → Start collection**. Name it `admins`.
 3. For **Document ID**, paste your user ID. Add one field: name `role`, type string, value `developer`. Click **Save**.
-4. Back on the site, a **Developer → Codes & private chats** section appears in Settings. The first time you open it, choose your developer password.
-   - It's saved in Firebase as a scrambled hash, never as the password itself.
-   - Pick a fresh one you've never pasted anywhere (not into a chat, either).
+4. Back on the site, a **Developer → Codes & private chats** section appears in Settings. There's no extra password: Firebase's `admins` list decides who the developer is.
+
+**The secret code.** On the developer account, sending the secret code to CARL BOT opens the developer panel. The code is kept in Firebase, not in the website's code (which anyone can read):
+
+- Firestore → `config` collection → document `dev` → field `secretCode` (string, digits only, no spaces).
+- To change it, edit that field. Nobody can read it from the app; Firebase's rules compare what's typed against it.
+- On any other account, the code does nothing: it's just sent to Carl like any message.
+
+**Verified check.** To give someone the blue check, open their document in Firestore → `users`, and add `verified` to their `badges` list. People can't give it to themselves.
 
 **Surge codes:** pick the plan, an expiry date, how many, and 9 or 10 characters. You can also limit a code to certain usernames. Send someone a code; they enter it in **Settings → Surge → Have a code?**. Each code works once. The security rules reject codes that are expired, cancelled, already used, or meant for someone else.
 
@@ -121,9 +127,9 @@ Carl answers with Google's Gemini through **Firebase AI Logic**. Google keeps th
 
 1. Firebase console → **AI Logic → Get started**.
 2. Under **Gemini Developer API** (no cost), click **Get started with this API**, then **Enable API**. This also agrees to the Gemini API terms.
-3. Finish the setup. Carl now answers in everyone's direct messages.
+3. Finish the setup. Setup turns on **App Check** for AI Logic, which blocks Carl until the site supports App Check. For now, App Check → APIs → Firebase AI Logic is set to "Unenforced". **Google enforces it for everyone on January 21, 2027**, so App Check (with reCAPTCHA) needs setting up before then.
 
-If Carl says his brain isn't switched on, this step isn't done yet. If he says a model isn't available, set `VITE_CARL_MODEL` in `.env.production` to a current Gemini model name and push.
+Carl uses `gemini-flash-latest` (Google's current Flash model) and falls back to `gemini-flash-lite-latest` when it's busy. If Carl says his brain isn't switched on, this step isn't done yet. If he says a model isn't available, set `VITE_CARL_MODEL` in `.env.production` to a current Gemini model name and push.
 
 ## Good to know
 

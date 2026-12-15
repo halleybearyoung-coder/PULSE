@@ -5,7 +5,7 @@ import { cls } from '../lib/format';
 import { showProfile } from '../state/actions';
 import { get, set, useStore } from '../state/store';
 import type { ID, User } from '../types';
-import { Avatar } from './ui';
+import { Avatar, VerifiedMark } from './ui';
 
 const fetched = new Set<ID>();
 
@@ -53,6 +53,7 @@ export function MemberList({ serverId }: { serverId: ID }) {
       <div className="member-text">
         <span className="member-name">
           <span className="truncate">{u.displayName}</span>
+          <VerifiedMark user={u} size={14} />
           {u.id === server.ownerId && (
             <span className="owner-crown" data-tip="Server Owner">
               <Crown size={14} />

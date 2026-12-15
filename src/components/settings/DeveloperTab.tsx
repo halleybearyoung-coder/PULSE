@@ -1,15 +1,12 @@
 import { Copy, KeyRound, Lock, Plus, Sparkles, Trash2 } from 'lucide-react';
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { backend, type DevTools } from '../../api/backend';
-import { DEV_UNLOCK_KEY } from '../../lib/devPassword';
 import { formatShortDate } from '../../lib/format';
 import { PLANS, PREMIUM_NAME } from '../../lib/premium';
 import { confirmAction, run, selectServer, closeModal } from '../../state/actions';
 import { toast, useStore } from '../../state/store';
 import type { AccessCode, ChatInvite, ID } from '../../types';
 import { Field, Spinner } from '../ui';
-
-const UNLOCK_KEY = DEV_UNLOCK_KEY;
 
 /** yyyy-mm-dd for <input type="date">, in local time. */
 function dateInput(daysAhead: number) {
@@ -36,18 +33,8 @@ async function copy(text: string) {
 export function DeveloperTab() {
   const dev = backend.dev;
   const me = useStore((s) => s.me)!;
-  const [mode, setMode] = useState<'loading' | 'set' | 'unlock' | 'open'>('loading');
-  const [pw, setPw] = useState('');
-  const [pw2, setPw2] = useState('');
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
 
-  useEffect(() => {
-    if (!dev || !me.admin) return;
-    if (sessionStorage.getItem(UNLOCK_KEY) === me.id) return setMode('open');
-    void dev.hasDevPassword().then((has) => setMode(has ? 'unlock' : 'set'));
-  }, [dev, me.admin, me.id]);
-
+  // Being the developer is decided by Firebase (/admins/{your user ID}), so no extra password.
   if (!dev || !me.admin) {
     return (
       <>
@@ -57,72 +44,9 @@ export function DeveloperTab() {
     );
   }
 
-  const submit = async (e: FormEvent) => {
-    e.preventDefault();
-    setError(null);
-    setBusy(true);
-    try {
-      if (mode === 'set') {
-        if (pw.length < 8) throw new Error('Use at least 8 characters.');
-        if (pw !== pw2) throw new Error("The two passwords don't match.");
-        await dev.setDevPassword(pw);
-      } else if (!(await dev.checkDevPassword(pw))) {
-        throw new Error("That's not the developer password.");
-      }
-      sessionStorage.setItem(UNLOCK_KEY, me.id);
-      setPw('');
-      setPw2('');
-      setMode('open');
-    } catch (err) {
-      setError((err as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  if (mode === 'loading') return <Spinner />;
-  if (mode !== 'open') {
-    return (
-      <>
-        <h2>Developer</h2>
-        <form className="dev-lock" onSubmit={submit}>
-          <Lock size={28} />
-          <h3>{mode === 'set' ? 'Choose your developer password' : 'Enter your developer password'}</h3>
-          <p className="muted small">
-            {mode === 'set'
-              ? 'You only do this once. It is saved in Firebase as a scrambled hash, never as the password itself, so nobody (not even you) can read it back. Pick one you have never shared anywhere.'
-              : 'This unlocks the code generator for this browser tab.'}
-          </p>
-          <Field label="Password" error={error}>
-            <input id="dev-pw" className="input" type="password" autoFocus autoComplete={mode === 'set' ? 'new-password' : 'current-password'} value={pw} onChange={(e) => setPw(e.target.value)} />
-          </Field>
-          {mode === 'set' && (
-            <Field label="Type it again">
-              <input id="dev-pw2" className="input" type="password" autoComplete="new-password" value={pw2} onChange={(e) => setPw2(e.target.value)} />
-            </Field>
-          )}
-          <button className="btn primary" disabled={busy || !pw}>
-            {busy ? <Spinner size={16} /> : mode === 'set' ? 'Save password' : 'Unlock'}
-          </button>
-        </form>
-      </>
-    );
-  }
-
   return (
     <>
-      <div className="row gap dev-head">
-        <h2>Developer</h2>
-        <button
-          className="btn ghost small"
-          onClick={() => {
-            sessionStorage.removeItem(UNLOCK_KEY);
-            setMode('unlock');
-          }}
-        >
-          <Lock size={14} /> Lock
-        </button>
-      </div>
+      <h2>Developer</h2>
       <SurgeCodes dev={dev} />
       <div className="divider" />
       <PrivateChats dev={dev} />

@@ -3,8 +3,13 @@ import type { User } from '../types';
 /** CARL BOT: Pulse's built-in helper, powered by Gemini through Firebase AI Logic. */
 export const CARL_CHANNEL_ID = 'carl';
 export const CARL_USER_ID = 'carl-bot';
-/** Gemini model. Override with VITE_CARL_MODEL if Google renames or retires it. */
-export const CARL_MODEL = ((import.meta.env.VITE_CARL_MODEL as string | undefined) ?? '').trim() || 'gemini-2.5-flash';
+/**
+ * Gemini models. The "-latest" names always point at Google's current model, so Carl keeps
+ * working when Google retires an older version. Override with VITE_CARL_MODEL if needed.
+ */
+export const CARL_MODEL = ((import.meta.env.VITE_CARL_MODEL as string | undefined) ?? '').trim() || 'gemini-flash-latest';
+/** Used when the main model is busy or unavailable. */
+export const CARL_FALLBACK_MODEL = 'gemini-flash-lite-latest';
 
 const avatar =
   'data:image/svg+xml,' +
@@ -31,10 +36,16 @@ export const carlUser: User = {
   createdAt: Date.UTC(2026, 11, 15),
 };
 
-/** The secret developer code (any spacing): 250 517 254. Never sent to Gemini. */
-export function isDevSecret(text: string): boolean {
+/**
+ * Something shaped like the secret developer code: only digits, spaces and dashes, 6 to 12
+ * digits. Returns the digits, or null. The real code is never in this website's code: it is
+ * kept in Firebase (/config/dev), where only Firebase's own rules can read and compare it.
+ */
+export function devCodeDigits(text: string): string | null {
   const t = text.trim();
-  return /^[\d\s-]+$/.test(t) && t.replace(/\D/g, '') === '250517254';
+  if (!/^[\d\s-]+$/.test(t)) return null;
+  const digits = t.replace(/\D/g, '');
+  return digits.length >= 6 && digits.length <= 12 ? digits : null;
 }
 
 export const CARL_SYSTEM_PROMPT = `You are CARL BOT, the friendly built-in helper bot inside Pulse, a chat app with servers, direct messages, friends, and voice and video calls.
