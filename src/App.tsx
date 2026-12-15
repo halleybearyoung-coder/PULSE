@@ -2,7 +2,7 @@ import { WifiOff } from 'lucide-react';
 import { useEffect } from 'react';
 import { backend } from './api/backend';
 import { config } from './config';
-import { Login, Onboarding, Splash } from './components/auth/Auth';
+import { ChoosePassword, Login, Onboarding, Splash } from './components/auth/Auth';
 import { VoiceRoom } from './components/CallStage';
 import { ChatView, EmptyMain } from './components/ChatView';
 import { FriendsView } from './components/FriendsView';
@@ -30,6 +30,7 @@ export default function App() {
   let screen;
   if (auth === 'loading' || auth === 'connecting' || (auth === 'ready' && !me)) screen = <Splash />;
   else if (auth === 'signedOut') screen = <Login />;
+  else if (me && me.needsPassword && backend.setPassword) screen = <ChoosePassword />;
   else if (me && !me.onboarded) screen = <Onboarding />;
   else screen = <Shell />;
 

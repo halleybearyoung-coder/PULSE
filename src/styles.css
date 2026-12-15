@@ -1605,3 +1605,7 @@ select.input { cursor: pointer; }
 .code-input { font-family: var(--mono); letter-spacing: 0.08em; text-transform: uppercase; }
 @media (max-width: 700px) { .code-row { grid-template-columns: 1fr 36px; } .code-row > span { grid-column: 1; } }
 .private-lock { vertical-align: -2px; color: var(--warn); }
+
+/* CARL BOT passcode box */
+.passcode-box { display: flex; align-items: center; gap: 8px; padding: 6px 8px 6px 14px; color: var(--warn); }
+.passcode-box input { flex: 1; min-width: 0; background: transparent; border: 0; outline: 0; color: var(--text); font: inherit; height: 36px; letter-spacing: 0.1em; }

@@ -47,6 +47,8 @@ export interface Backend {
   signInWithEmail?(email: string, password: string): Promise<void>;
   signUpWithEmail?(email: string, password: string): Promise<void>;
   sendPasswordReset?(email: string): Promise<void>;
+  /** Add a password to a Google-only account so it can also sign in with email + password. */
+  setPassword?(password: string): Promise<void>;
   /** Turn a Surge code from the developer into premium. */
   redeemCode?(code: string): Promise<{ tier: Exclude<PremiumTier, 'none'> }>;
   /** Developer panel (only works for admins). */

@@ -88,6 +88,23 @@ service cloud.firestore {
           );
         allow delete: if signedIn() && (me() == uid || (me() == other && resource.data.type != 'blocked'));
       }
+
+      // Private chat with CARL BOT. Your browser writes your messages and Carl's Gemini replies.
+      match /carl/{mid} {
+        allow read, delete: if signedIn() && me() == uid;
+        allow create: if signedIn() && me() == uid
+          && request.resource.data.id == mid
+          && request.resource.data.channelId == 'carl'
+          && request.resource.data.authorId in [uid, 'carl-bot']
+          && request.resource.data.kind == 'default'
+          && request.resource.data.content is string
+          && request.resource.data.content.size() <= 8000
+          && request.resource.data.attachments is list && request.resource.data.attachments.size() <= 10
+          && request.resource.data.createdAt is int;
+        allow update: if signedIn() && me() == uid
+          && onlyChanged(['content', 'editedAt', 'reactions'])
+          && request.resource.data.content is string && request.resource.data.content.size() <= 8000;
+      }
     }
 
     match /userPrivate/{uid} {

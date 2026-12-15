@@ -3,6 +3,8 @@ import { AuthError } from '../api/errors';
 import { callManager } from '../calls/CallManager';
 import { newId } from '../lib/id';
 import { ringer } from '../lib/sounds';
+import { CARL_CHANNEL_ID, CARL_USER_ID, isDevSecret } from '../lib/carl';
+import { DEV_UNLOCK_KEY } from '../lib/devPassword';
 import type { Attachment, ID, Message } from '../types';
 import { applyEvent, get, persistUiPrefs, resetStore, set, sortedServerChannels, toast, type Modal } from './store';
 
@@ -195,9 +197,56 @@ export async function loadOlder(channelId: ID): Promise<boolean> {
   }
 }
 
+// ── CARL BOT's secret developer unlock ────────────────
+
+/** A message only this browser sees (not saved, never sent to Gemini). */
+function localMessage(authorId: ID, content: string) {
+  applyEvent({
+    t: 'MESSAGE_CREATE',
+    d: { id: `local-${newId()}`, channelId: CARL_CHANNEL_ID, authorId, content, kind: 'default', createdAt: Date.now(), editedAt: null, replyToId: null, attachments: [], reactions: [] },
+  });
+}
+
+export function cancelCarlPasscode() {
+  set({ carlAwaitingPasscode: false });
+  localMessage(CARL_USER_ID, 'Okay, never mind. 👍');
+}
+
+export async function submitCarlPasscode(passcode: string) {
+  const s = get();
+  set({ carlAwaitingPasscode: false });
+  localMessage(s.me?.id ?? '', '••••••••');
+  const dev = backend.dev;
+  if (!s.me?.admin || !dev) {
+    localMessage(CARL_USER_ID, "That only works on the app developer's account.");
+    return;
+  }
+  if (!(await dev.hasDevPassword())) {
+    localMessage(CARL_USER_ID, 'No developer passcode is set yet. Set one in **Settings → Developer** first.');
+    return;
+  }
+  if (await dev.checkDevPassword(passcode)) {
+    try {
+      sessionStorage.setItem(DEV_UNLOCK_KEY, s.me.id);
+    } catch {
+      /* private mode */
+    }
+    localMessage(CARL_USER_ID, '✅ **Developer mode unlocked.** Opening the developer panel…');
+    setTimeout(() => openModal({ kind: 'settings', tab: 'developer' }), 900);
+  } else {
+    localMessage(CARL_USER_ID, "❌ That's not the developer passcode.");
+  }
+}
+
 export async function sendMessage(channelId: ID, content: string, attachments: Attachment[] = []) {
   const s = get();
   if (!s.me) return;
+  if (channelId === CARL_CHANNEL_ID && attachments.length === 0 && isDevSecret(content)) {
+    localMessage(s.me.id, content.trim());
+    localMessage(CARL_USER_ID, '🔐 Secret code accepted. Type the developer passcode below.');
+    set({ carlAwaitingPasscode: true });
+    return;
+  }
   const nonce = newId();
   const replyToId = s.replyingTo[channelId] ?? null;
   const optimistic: Message & { pending: boolean } = {

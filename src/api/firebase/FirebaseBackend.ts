@@ -10,6 +10,7 @@
  * the server: they decide who can read and write what. Publish them before inviting anyone.
  */
 import { getApp, getApps, initializeApp, type FirebaseApp } from 'firebase/app';
+import { getAI, getGenerativeModel, GoogleAIBackend, type Content, type GenerativeModel } from 'firebase/ai';
 import {
   browserPopupRedirectResolver,
   browserSessionPersistence,
@@ -24,6 +25,7 @@ import {
   createUserWithEmailAndPassword,
   signInWithEmailAndPassword,
   sendPasswordResetEmail,
+  updatePassword,
   getRedirectResult,
   signOut as fbSignOut,
   type Auth,
@@ -76,6 +78,7 @@ import { getDownloadURL, getStorage, ref as storageRef, uploadBytes } from 'fire
 import { config } from '../../config';
 import { accessCode, colorFor, inviteCode, newId } from '../../lib/id';
 import { hashDevPassword, verifyDevPassword } from '../../lib/devPassword';
+import { CARL_CHANNEL_ID, CARL_MODEL, CARL_SYSTEM_PROMPT, CARL_USER_ID, carlUser } from '../../lib/carl';
 import { compressImage, imageSize } from '../../lib/image';
 import { parseInviteCode } from '../../lib/invite';
 import { limitsFor, PLANS, PREMIUM_NAME, validateUsername } from '../../lib/premium';
@@ -230,8 +233,22 @@ export function friendlyFirebaseError(err: unknown, denied?: string): ApiError {
   if (code === 'auth/weak-password') return new ApiError('Pick a stronger password (at least 8 characters).');
   if (code === 'auth/too-many-requests') return new ApiError('Too many tries. Wait a few minutes and try again.');
   if (code === 'auth/missing-password') return new ApiError('Enter your password.');
+  if (code === 'auth/requires-recent-login') return new ApiError('For safety, sign out and sign in again, then choose your password.');
+  if (code === 'auth/credential-already-in-use') return new ApiError('Another account already uses this email with a password. Sign in with that password instead.');
   if (code === 'auth/network-request-failed') return new ApiError("Couldn't reach Google. Check your internet connection.");
   return new ApiError(message.replace(/^Firebase: /, ''));
+}
+
+/** What Carl says when Gemini can't answer. */
+function carlTrouble(err: unknown): string {
+  const text = `${(err as { code?: string })?.code ?? ''} ${(err as { message?: string })?.message ?? err}`;
+  if (/429|quota|RESOURCE_EXHAUSTED|rate/i.test(text)) return "I'm getting a lot of questions right now. Try me again in a minute! 🤖";
+  if (/SERVICE_DISABLED|not been used|api-not-enabled|firebasevertexai|generativelanguage|PERMISSION_DENIED|403/i.test(text))
+    return "My brain isn't switched on yet. The app's developer needs to enable Firebase AI Logic (Gemini) for this project.";
+  if (/not found|404|model/i.test(text)) return "I can't reach my brain (that Gemini model isn't available). The app's developer can change it with VITE_CARL_MODEL.";
+  if (/took too long/i.test(text)) return 'Sorry, I took too long thinking about that. Try asking again?';
+  if (/SAFETY|blocked/i.test(text)) return "I'd rather not answer that one. Ask me something else?";
+  return "Something went wrong on my end. Try again in a moment?";
 }
 
 function withTimeout<T>(p: Promise<T>, ms: number, message: string): Promise<T> {
@@ -375,6 +392,7 @@ export class FirebaseBackend implements Backend {
   }
 
   private async userById(id: ID): Promise<User | null> {
+    if (id === CARL_USER_ID) return carlUser;
     let d = this.userDocs.get(id);
     if (!d) {
       const snap = await getDoc(doc(this.fs, 'users', id)).catch(() => null);
@@ -401,6 +419,7 @@ export class FirebaseBackend implements Backend {
       status,
       onboarded: d.onboarded,
       admin: !!this.adminDoc,
+      needsPassword: !(this.auth?.currentUser?.providerData ?? []).some((p) => p.providerId === 'password'),
     };
   }
 
@@ -420,6 +439,8 @@ export class FirebaseBackend implements Backend {
   }
 
   private msgs(ch: Channel): CollectionReference {
+    // CARL BOT's chat is private to each person: users/{uid}/carl
+    if (ch.id === CARL_CHANNEL_ID) return collection(this.fs, 'users', this.requireUid(), 'carl');
     return collection(this.chRef(ch), 'messages');
   }
 
@@ -715,6 +736,8 @@ export class FirebaseBackend implements Backend {
     ]);
     if (gen !== this.gen) return;
 
+    await this.addCarl(uid);
+    if (gen !== this.gen) return;
     this.trackConnection(uid);
     for (const c of this.channels.values()) this.watchChannel(c);
     this.listenInbox(uid);
@@ -725,7 +748,7 @@ export class FirebaseBackend implements Backend {
       t: 'READY',
       d: {
         me: this.me(),
-        users: [...this.userDocs.values()].map((d) => this.pub(d)),
+        users: [...[...this.userDocs.values()].map((d) => this.pub(d)), carlUser],
         servers: [...this.servers.values()],
         channels: [...this.channels.values()],
         relationships: [...this.rels.values()],
@@ -911,6 +934,10 @@ export class FirebaseBackend implements Backend {
       },
       'messages',
     );
+    if (ch.id === CARL_CHANNEL_ID) {
+      this.channelUnsubs.set(ch.id, unMessages);
+      return;
+    }
     const unTyping = onValue(
       dbRef(this.db, `typing/${ch.id}`),
       (snap) => {
@@ -1312,13 +1339,13 @@ export class FirebaseBackend implements Backend {
 
   // ── messages ──────────────────────────────────────────
 
-  private async postMessage(ch: Channel, content: string, kind: MessageKind, extra: Partial<Message> = {}): Promise<Message> {
+  private async postMessage(ch: Channel, content: string, kind: MessageKind, extra: Partial<Message> = {}, authorId?: ID): Promise<Message> {
     const uid = this.requireUid();
     const ref = doc(this.msgs(ch));
     const msg: Message = {
       id: ref.id,
       channelId: ch.id,
-      authorId: uid,
+      authorId: authorId ?? uid,
       content,
       kind,
       createdAt: Date.now(),
@@ -1330,7 +1357,7 @@ export class FirebaseBackend implements Backend {
     };
     const batch = writeBatch(this.fs);
     batch.set(ref, msg);
-    batch.update(this.chRef(ch), { lastMessageAt: msg.createdAt });
+    if (ch.id !== CARL_CHANNEL_ID) batch.update(this.chRef(ch), { lastMessageAt: msg.createdAt });
     await batch.commit();
     return msg;
   }
@@ -1401,6 +1428,11 @@ export class FirebaseBackend implements Backend {
     }
     const inlineBytes = attachments.reduce((sum, a) => sum + (a.url.startsWith('data:') ? a.url.length : 0), 0);
     if (inlineBytes > 900_000) throw new ApiError('Those attachments are too big to send together. Try fewer images per message.');
+    if (ch.id === CARL_CHANNEL_ID) {
+      const mine = await this.guard(() => this.postMessage(ch, content, 'default', { replyToId: input.replyToId ?? null, attachments, nonce: input.nonce }));
+      void this.carlReply(ch);
+      return mine;
+    }
     return this.guard(
       () => this.postMessage(ch, content, 'default', { replyToId: input.replyToId ?? null, attachments, nonce: input.nonce }),
       ch.serverId === null ? "Your message couldn't be delivered. You may have been blocked." : "You can't send messages here.",
@@ -1459,6 +1491,7 @@ export class FirebaseBackend implements Backend {
   }
 
   async sendTyping(channelId: ID) {
+    if (channelId === CARL_CHANNEL_ID) return;
     const uid = this.requireUid();
     await dbSet(dbRef(this.db, `typing/${channelId}/${uid}`), serverTimestamp()).catch(() => {});
   }
@@ -1569,7 +1602,85 @@ export class FirebaseBackend implements Backend {
     void push(dbRef(this.db, `inbox/${signal.to}`), { t: 'CALL_SIGNAL', from: uid, at: serverTimestamp(), d }).catch((err) => console.warn('[firebase] signal', err));
   }
 
+  // ── CARL BOT (Gemini via Firebase AI Logic) ───────────
+
+  private carlModel: GenerativeModel | null = null;
+
+  /** Everyone gets a private DM with Carl. */
+  private async addCarl(uid: ID) {
+    let last = 1;
+    try {
+      const snap = await getDocs(query(collection(this.fs, 'users', uid, 'carl'), orderBy('createdAt', 'desc'), limit(1)));
+      if (!snap.empty) last = num(snap.docs[0].data().createdAt) || 1;
+    } catch {
+      /* rules not published yet; Carl still shows */
+    }
+    this.channels.set(CARL_CHANNEL_ID, {
+      id: CARL_CHANNEL_ID,
+      type: 'dm',
+      serverId: null,
+      name: '',
+      topic: '',
+      position: 0,
+      recipientIds: [uid, CARL_USER_ID],
+      lastMessageAt: last,
+    });
+  }
+
+  private carl(): GenerativeModel {
+    // Firebase AI Logic keeps the Gemini API key on Google's servers, inside the Firebase
+    // project. It is never part of this website's code.
+    this.carlModel ??= getGenerativeModel(getAI(this.app, { backend: new GoogleAIBackend() }), {
+      model: CARL_MODEL,
+      systemInstruction: CARL_SYSTEM_PROMPT,
+      generationConfig: { maxOutputTokens: 800, temperature: 0.7 },
+    });
+    return this.carlModel;
+  }
+
+  private async carlReply(ch: Channel) {
+    const uid = this.requireUid();
+    const typing = () => this.out({ t: 'TYPING_START', d: { channelId: CARL_CHANNEL_ID, userId: CARL_USER_ID } });
+    typing();
+    const timer = setInterval(typing, 5000);
+    try {
+      const snap = await getDocs(query(collection(this.fs, 'users', uid, 'carl'), orderBy('createdAt', 'desc'), limit(24)));
+      const contents: Content[] = [];
+      for (const d of snap.docs.reverse()) {
+        const m = d.data();
+        if (m.kind !== 'default' || typeof m.content !== 'string' || !m.content.trim()) continue;
+        const role = m.authorId === CARL_USER_ID ? 'model' : 'user';
+        const prev = contents[contents.length - 1];
+        if (prev?.role === role) prev.parts.push({ text: m.content });
+        else contents.push({ role, parts: [{ text: m.content }] });
+      }
+      while (contents[0]?.role === 'model') contents.shift(); // Gemini wants the user to speak first
+      if (!contents.length) return;
+      const res = await withTimeout(this.carl().generateContent({ contents }), 45_000, 'Carl took too long to answer.');
+      const text = res.response.text().trim() || "Hmm, I'm not sure what to say to that.";
+      await this.postMessage(ch, text.slice(0, 7800), 'default', {}, CARL_USER_ID);
+    } catch (err) {
+      console.warn('[carl]', err);
+      await this.postMessage(ch, carlTrouble(err), 'default', {}, CARL_USER_ID).catch(() => {});
+    } finally {
+      clearInterval(timer);
+    }
+  }
+
   // ── email + password accounts ─────────────────────────
+
+  async setPassword(password: string) {
+    const u = this.auth.currentUser;
+    if (!u) throw new AuthError();
+    if (password.length < 8) throw new ApiError('Use at least 8 characters.');
+    if (!u.email) throw new ApiError("Your Google account has no email address, so a password can't be added to it.");
+    // updatePassword adds the "password" sign-in method to this same account (linking a separate
+    // email credential is refused because the Google account already owns the email).
+    await this.guard(() => updatePassword(u, password));
+    await u.reload().catch(() => {});
+    if (this.ready) this.out({ t: 'ME_UPDATE', d: this.me() });
+  }
+
 
   async signInWithEmail(email: string, password: string) {
     if (this.setupProblem) throw new ApiError(this.setupProblem);

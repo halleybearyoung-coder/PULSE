@@ -270,6 +270,53 @@ function useEmulatorsDown(): boolean | null {
   return down;
 }
 
+/** After Google sign-in, everyone also picks a password (linked to the same account). */
+export function ChoosePassword() {
+  const me = useStore((s) => s.me)!;
+  const [pw, setPw] = useState('');
+  const [pw2, setPw2] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    if (pw.length < 8) return setError('Use at least 8 characters.');
+    if (pw !== pw2) return setError("The two passwords don't match.");
+    setBusy(true);
+    try {
+      await backend.setPassword!(pw);
+    } catch (err) {
+      setError((err as Error).message);
+      setBusy(false);
+    }
+  };
+
+  return (
+    <AuthShell>
+      <Avatar user={me} size={72} />
+      <h1>Choose a password</h1>
+      <p className="muted">
+        You signed in with Google. Pick a password too, so you can also sign in with <b>{me.email || 'your email'}</b> and this password.
+      </p>
+      <form className="onboarding-form" onSubmit={submit}>
+        <Field label="Password" error={error ?? undefined} hint="At least 8 characters.">
+          <input id="choose-pw" className="input" type="password" autoFocus autoComplete="new-password" value={pw} onChange={(e) => setPw(e.target.value)} />
+        </Field>
+        <Field label="Type it again">
+          <input id="choose-pw2" className="input" type="password" autoComplete="new-password" value={pw2} onChange={(e) => setPw2(e.target.value)} />
+        </Field>
+        <button className="btn primary full" disabled={busy || !pw || !pw2}>
+          {busy ? <Spinner size={16} /> : 'Continue'}
+        </button>
+      </form>
+      <button className="link small" onClick={() => void signOut()}>
+        Sign out
+      </button>
+    </AuthShell>
+  );
+}
+
 export function Onboarding() {
   const me = useStore((s) => s.me)!;
   const [displayName, setDisplayName] = useState(me.displayName);

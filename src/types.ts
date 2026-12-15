@@ -41,6 +41,8 @@ export interface Me extends User {
   onboarded: boolean;
   /** App developer (Firebase: has an admins/{uid} doc). Unlocks the developer panel. */
   admin?: boolean;
+  /** Signed in with Google but hasn't chosen a password yet (Firebase). */
+  needsPassword?: boolean;
 }
 
 export type ChannelType = 'text' | 'voice' | 'dm' | 'group';

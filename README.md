@@ -46,6 +46,7 @@ This packs the whole app (HTML, styles and all JavaScript) into one self-contain
 | **DMs & friends** | friend requests, accept/ignore, block, online/all/pending lists, "Active now" |
 | **Calls** | voice channels and 1:1 DM calls with ringing, mute, deafen, camera, screen share, speaking indicators, focus view |
 | **Profiles** | display name, username, pronouns, bio, custom status, presence (online/idle/DND/invisible), avatar |
+| **CARL BOT** | A helper bot in everyone's direct messages, powered by Gemini through Firebase AI Logic (no API key in the site's code) |
 | **Developer panel** | Surge codes (9–10 characters, with expiry dates, optionally for specific usernames), and private chats that only people with a code made for them can join |
 | **Surge (premium)** | 2 tiers; perks: banner, two-colour profile theme, GIF avatar, 4k-char messages, bigger uploads, 1080p60 screen share, badge |
 

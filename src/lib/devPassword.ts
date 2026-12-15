@@ -2,6 +2,9 @@
  * The developer password is never stored as text: only a salted PBKDF2-SHA-256 hash,
  * so even someone who could read the database can't see it.
  */
+/** sessionStorage key: developer panel unlocked in this tab (via Settings or CARL BOT). */
+export const DEV_UNLOCK_KEY = 'pulse.devUnlocked';
+
 const ITERATIONS = 250_000;
 
 const toHex = (buf: ArrayBuffer | Uint8Array) => Array.from(new Uint8Array(buf), (b) => b.toString(16).padStart(2, '0')).join('');

@@ -60,6 +60,8 @@ export interface State {
   incomingCall: { channelId: ID; callerId: ID } | null;
   showMembers: boolean;
   replyingTo: Record<ID, ID | null>;
+  /** CARL BOT asked for the developer passcode; the composer becomes a password box. */
+  carlAwaitingPasscode: boolean;
 }
 
 const initial: State = {
@@ -85,6 +87,7 @@ const initial: State = {
   incomingCall: null,
   showMembers: localStorage.getItem('pulse.showMembers') !== '0',
   replyingTo: {},
+  carlAwaitingPasscode: false,
 };
 
 export const useStore = create<State>(() => initial);

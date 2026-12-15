@@ -1,6 +1,7 @@
 import { Copy, KeyRound, Lock, Plus, Sparkles, Trash2 } from 'lucide-react';
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { backend, type DevTools } from '../../api/backend';
+import { DEV_UNLOCK_KEY } from '../../lib/devPassword';
 import { formatShortDate } from '../../lib/format';
 import { PLANS, PREMIUM_NAME } from '../../lib/premium';
 import { confirmAction, run, selectServer, closeModal } from '../../state/actions';
@@ -8,7 +9,7 @@ import { toast, useStore } from '../../state/store';
 import type { AccessCode, ChatInvite, ID } from '../../types';
 import { Field, Spinner } from '../ui';
 
-const UNLOCK_KEY = 'pulse.devUnlocked';
+const UNLOCK_KEY = DEV_UNLOCK_KEY;
 
 /** yyyy-mm-dd for <input type="date">, in local time. */
 function dateInput(daysAhead: number) {

@@ -115,6 +115,16 @@ The developer panel makes Surge codes and private-chat join codes. Only accounts
 
 **Private chats:** create one, then generate join codes for specific usernames with an expiry date. Those people enter the code under **+ → Join a Server**. A code only works for the usernames it lists, and only until it expires.
 
+## 10. Turn on CARL BOT (Gemini)
+
+Carl answers with Google's Gemini through **Firebase AI Logic**. Google keeps the Gemini API key on its servers inside your Firebase project; it's never in the website's code.
+
+1. Firebase console → **AI Logic → Get started**.
+2. Under **Gemini Developer API** (no cost), click **Get started with this API**, then **Enable API**. This also agrees to the Gemini API terms.
+3. Finish the setup. Carl now answers in everyone's direct messages.
+
+If Carl says his brain isn't switched on, this step isn't done yet. If he says a model isn't available, set `VITE_CARL_MODEL` in `.env.production` to a current Gemini model name and push.
+
 ## Good to know
 
 **Free plan limits.** These are plenty for a group of friends:
