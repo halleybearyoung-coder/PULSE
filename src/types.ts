@@ -39,6 +39,8 @@ export interface Me extends User {
   status: StatusSetting;
   /** False until the user has picked a username after their first Google sign-in. */
   onboarded: boolean;
+  /** App developer (Firebase: has an admins/{uid} doc). Unlocks the developer panel. */
+  admin?: boolean;
 }
 
 export type ChannelType = 'text' | 'voice' | 'dm' | 'group';
@@ -62,6 +64,31 @@ export interface Server {
   iconUrl: string | null;
   ownerId: ID;
   memberIds: ID[];
+  createdAt: number;
+  /** Private chat: only joinable with a code the owner generated for specific people. */
+  private?: boolean;
+}
+
+/** A Surge code made with the developer panel's generator. */
+export interface AccessCode {
+  code: string;
+  tier: Exclude<PremiumTier, 'none'>;
+  expiresAt: number;
+  /** Empty = anyone with the code. */
+  allowedUids: ID[];
+  createdBy: ID;
+  createdAt: number;
+  usedBy: ID | null;
+  usedAt: number | null;
+  revoked: boolean;
+}
+
+/** A join code for a private chat. */
+export interface ChatInvite {
+  code: string;
+  serverId: ID;
+  expiresAt: number | null;
+  allowedUids: ID[];
   createdAt: number;
 }
 

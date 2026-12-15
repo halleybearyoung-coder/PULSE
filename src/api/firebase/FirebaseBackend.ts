@@ -21,6 +21,9 @@ import {
   signInWithCredential,
   signInWithPopup,
   signInWithRedirect,
+  createUserWithEmailAndPassword,
+  signInWithEmailAndPassword,
+  sendPasswordResetEmail,
   getRedirectResult,
   signOut as fbSignOut,
   type Auth,
@@ -71,12 +74,15 @@ import {
 } from 'firebase/database';
 import { getDownloadURL, getStorage, ref as storageRef, uploadBytes } from 'firebase/storage';
 import { config } from '../../config';
-import { colorFor, inviteCode, newId } from '../../lib/id';
+import { accessCode, colorFor, inviteCode, newId } from '../../lib/id';
+import { hashDevPassword, verifyDevPassword } from '../../lib/devPassword';
 import { compressImage, imageSize } from '../../lib/image';
 import { parseInviteCode } from '../../lib/invite';
 import { limitsFor, PLANS, PREMIUM_NAME, validateUsername } from '../../lib/premium';
 import { inlineUpload } from '../../lib/uploads';
 import type {
+  AccessCode,
+  ChatInvite,
   Attachment,
   CallSignal,
   Channel,
@@ -96,7 +102,7 @@ import type {
   VoiceState,
   VoiceStateInput,
 } from '../../types';
-import type { Backend, GatewayStatus, UploadPurpose } from '../backend';
+import type { Backend, DevTools, GatewayStatus, UploadPurpose } from '../backend';
 import { ApiError, AuthError } from '../errors';
 
 type UserDoc = Omit<User, 'presence'> & { onboarded: boolean };
@@ -139,7 +145,15 @@ function normUser(id: ID, d: DocumentData): UserDoc {
 }
 
 function normServer(id: ID, d: DocumentData): Server {
-  return { id, name: text(d.name, 'Server'), iconUrl: d.iconUrl ?? null, ownerId: text(d.ownerId), memberIds: Array.isArray(d.memberIds) ? d.memberIds : [], createdAt: num(d.createdAt) };
+  return {
+    id,
+    name: text(d.name, 'Server'),
+    iconUrl: d.iconUrl ?? null,
+    ownerId: text(d.ownerId),
+    memberIds: Array.isArray(d.memberIds) ? d.memberIds : [],
+    createdAt: num(d.createdAt),
+    private: d.private === true,
+  };
 }
 
 function normChannel(id: ID, d: DocumentData, serverId: ID | null): Channel {
@@ -208,7 +222,14 @@ export function friendlyFirebaseError(err: unknown, denied?: string): ApiError {
   if (code === 'auth/popup-blocked') return new ApiError('Your browser blocked the sign-in popup. Allow popups for this site and try again.');
   if (code === 'auth/unauthorized-domain')
     return new ApiError(`This site (${location.hostname}) isn't allowed to sign in yet. Add it in Firebase console → Authentication → Settings → Authorized domains.`);
-  if (code === 'auth/operation-not-allowed') return new ApiError('Google sign-in is turned off. Enable it in Firebase console → Authentication → Sign-in method.');
+  if (code === 'auth/operation-not-allowed') return new ApiError('That sign-in method is turned off. Enable it in Firebase console → Authentication → Sign-in method.');
+  if (code === 'auth/invalid-credential' || code === 'auth/wrong-password' || code === 'auth/user-not-found' || code === 'auth/invalid-login-credentials')
+    return new ApiError("That email and password don't match.");
+  if (code === 'auth/email-already-in-use') return new ApiError("There's already an account with that email. Sign in instead.");
+  if (code === 'auth/invalid-email') return new ApiError("That doesn't look like an email address.");
+  if (code === 'auth/weak-password') return new ApiError('Pick a stronger password (at least 8 characters).');
+  if (code === 'auth/too-many-requests') return new ApiError('Too many tries. Wait a few minutes and try again.');
+  if (code === 'auth/missing-password') return new ApiError('Enter your password.');
   if (code === 'auth/network-request-failed') return new ApiError("Couldn't reach Google. Check your internet connection.");
   return new ApiError(message.replace(/^Firebase: /, ''));
 }
@@ -246,6 +267,8 @@ export class FirebaseBackend implements Backend {
   // caches mirrored from the listeners
   private userDocs = new Map<ID, UserDoc>();
   private priv: PrivateDoc | null = null;
+  /** admins/{uid}: exists only for the app's developer accounts (made in the Firebase console). */
+  private adminDoc: { devSalt?: string; devHash?: string; devIter?: number } | null = null;
   private connected = new Set<ID>();
   private statusOf = new Map<ID, PublicStatus>();
   private servers = new Map<ID, Server>();
@@ -371,7 +394,14 @@ export class FirebaseBackend implements Backend {
   private me(): Me {
     const d = this.myDoc();
     const status = this.priv?.status ?? 'online';
-    return { ...this.pub(d), presence: status === 'invisible' ? 'offline' : status, email: this.priv?.email ?? '', status, onboarded: d.onboarded };
+    return {
+      ...this.pub(d),
+      presence: status === 'invisible' ? 'offline' : status,
+      email: this.priv?.email ?? '',
+      status,
+      onboarded: d.onboarded,
+      admin: !!this.adminDoc,
+    };
   }
 
   private publicStatus(): PublicStatus {
@@ -673,6 +703,10 @@ export class FirebaseBackend implements Backend {
         if (!first) this.out({ t: 'ME_UPDATE', d: this.me() });
       }),
       this.listenQuery(collection(this.fs, 'users', uid, 'relationships'), (snap, first) => this.onRelationships(snap, first)),
+      this.listenDoc(doc(this.fs, 'admins', uid), (snap, first) => {
+        this.adminDoc = snap.exists() ? (snap.data() as FirebaseBackend['adminDoc']) : null;
+        if (!first) this.out({ t: 'ME_UPDATE', d: this.me() });
+      }),
       this.listenQuery(query(collection(this.fs, 'servers'), where('memberIds', 'array-contains', uid)), (snap, first) => this.onServers(snap, first)),
       this.listenQuery(query(collection(this.fs, 'dms'), where('recipientIds', 'array-contains', uid)), (snap, first) => this.onDMs(snap, first)),
       this.listenRtdb('presence', (v) => this.onPresence(v)),
@@ -1169,6 +1203,7 @@ export class FirebaseBackend implements Backend {
   async createInvite(serverId: ID) {
     const uid = this.requireUid();
     if (!this.servers.has(serverId)) throw new ApiError('Unknown server', 404);
+    if (this.servers.get(serverId)?.private) throw new ApiError('Private chats are joined with codes from the developer panel.');
     return this.guard(async () => {
       const existing = await getDocs(query(collection(this.fs, 'invites'), where('createdBy', '==', uid), where('serverId', '==', serverId), limit(1)));
       if (!existing.empty) return existing.docs[0].id;
@@ -1185,7 +1220,12 @@ export class FirebaseBackend implements Backend {
     return this.guard(async () => {
       const inv = await getDoc(doc(this.fs, 'invites', code));
       if (!inv.exists()) throw new ApiError('That invite is invalid or has expired', 404);
-      const sid = text(inv.data().serverId);
+      const invData = inv.data();
+      if (invData.expiresAt != null && num(invData.expiresAt) <= Date.now()) throw new ApiError('That code has expired.');
+      if (Array.isArray(invData.allowedUids) && invData.allowedUids.length && !invData.allowedUids.includes(uid)) {
+        throw new ApiError("That code is for someone else's account.");
+      }
+      const sid = text(invData.serverId);
       const already = this.servers.has(sid);
       await updateDoc(doc(this.fs, 'servers', sid), { memberIds: arrayUnion(uid), joinInvite: `${code}:${uid}` });
       const snap = await getDoc(doc(this.fs, 'servers', sid));
@@ -1529,6 +1569,189 @@ export class FirebaseBackend implements Backend {
     void push(dbRef(this.db, `inbox/${signal.to}`), { t: 'CALL_SIGNAL', from: uid, at: serverTimestamp(), d }).catch((err) => console.warn('[firebase] signal', err));
   }
 
+  // ── email + password accounts ─────────────────────────
+
+  async signInWithEmail(email: string, password: string) {
+    if (this.setupProblem) throw new ApiError(this.setupProblem);
+    const cred = await this.guard(() => signInWithEmailAndPassword(this.auth, email.trim(), password));
+    this.uid = cred.user.uid;
+  }
+
+  async signUpWithEmail(email: string, password: string) {
+    if (this.setupProblem) throw new ApiError(this.setupProblem);
+    if (password.length < 8) throw new ApiError('Use at least 8 characters for your password.');
+    const cred = await this.guard(() => createUserWithEmailAndPassword(this.auth, email.trim(), password));
+    this.uid = cred.user.uid;
+  }
+
+  async sendPasswordReset(email: string) {
+    if (!email.trim()) throw new ApiError('Type your email address first.');
+    await this.guard(() => sendPasswordResetEmail(this.auth, email.trim()));
+  }
+
+  // ── Surge codes ───────────────────────────────────────
+
+  async redeemCode(raw: string): Promise<{ tier: Exclude<PremiumTier, 'none'> }> {
+    const uid = this.requireUid();
+    const code = raw.toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (code.length < 9 || code.length > 10) throw new ApiError('Codes are 9 or 10 letters and numbers.');
+    return this.guard(async () => {
+      const ref = doc(this.fs, 'accessCodes', code);
+      const snap = await getDoc(ref);
+      if (!snap.exists()) throw new ApiError("That code doesn't exist. Check for typos.");
+      const c = snap.data();
+      if (c.revoked === true) throw new ApiError('That code was cancelled.');
+      if (c.usedBy) throw new ApiError(c.usedBy === uid ? "You've already used that code." : 'That code has already been used.');
+      if (num(c.expiresAt) <= Date.now()) throw new ApiError('That code has expired.');
+      if (Array.isArray(c.allowedUids) && c.allowedUids.length && !c.allowedUids.includes(uid)) throw new ApiError("That code is for someone else's account.");
+      const tier: Exclude<PremiumTier, 'none'> = c.tier === 'full' ? 'full' : 'basic';
+      const now = Date.now();
+      const batch = writeBatch(this.fs);
+      batch.update(ref, { usedBy: uid, usedAt: now });
+      batch.update(doc(this.fs, 'users', uid), { premium: tier, premiumSince: this.myDoc().premiumSince ?? now, redeemedCode: code });
+      await batch.commit();
+      return { tier };
+    }, "That code can't be used.");
+  }
+
+  // ── developer panel ───────────────────────────────────
+
+  private requireAdmin(): ID {
+    const uid = this.requireUid();
+    if (!this.adminDoc) throw new ApiError('Only the developer account can do this. SETUP.md explains how to mark your account as the developer.', 403);
+    return uid;
+  }
+
+  private async uidsFor(usernames: string[]): Promise<ID[]> {
+    const names = [...new Set(usernames.map((n) => n.trim().replace(/^@/, '').toLowerCase()).filter(Boolean))];
+    const uids: ID[] = [];
+    for (const name of names) {
+      const snap = await getDoc(doc(this.fs, 'usernames', name));
+      if (!snap.exists()) throw new ApiError(`No one has the username "${name}".`);
+      uids.push(text(snap.data().uid));
+    }
+    return uids;
+  }
+
+  private checkCodeInput(count: number, length: number, expiresAt: number | null) {
+    if (!Number.isInteger(count) || count < 1 || count > 50) throw new ApiError('Make between 1 and 50 codes at a time.');
+    if (length !== 9 && length !== 10) throw new ApiError('Codes are 9 or 10 characters.');
+    if (expiresAt !== null && expiresAt <= Date.now()) throw new ApiError('Pick an expiry date in the future.');
+  }
+
+  readonly dev: DevTools = {
+    hasDevPassword: async () => !!this.adminDoc?.devHash,
+
+    setDevPassword: async (password: string) => {
+      const uid = this.requireAdmin();
+      if (password.length < 8) throw new ApiError('Use at least 8 characters.');
+      const hashed = await hashDevPassword(password);
+      await this.guard(() => updateDoc(doc(this.fs, 'admins', uid), hashed), 'Only the developer account can do this.');
+      this.adminDoc = { ...this.adminDoc, ...hashed };
+    },
+
+    checkDevPassword: async (password: string) => {
+      const a = this.adminDoc;
+      if (!a?.devHash || !a.devSalt || !a.devIter) return false;
+      return verifyDevPassword(password, { devHash: a.devHash, devSalt: a.devSalt, devIter: a.devIter });
+    },
+
+    generateSurgeCodes: async ({ tier, expiresAt, count, length, usernames }) => {
+      const uid = this.requireAdmin();
+      this.checkCodeInput(count, length, expiresAt);
+      const allowedUids = await this.uidsFor(usernames);
+      const codes: string[] = [];
+      const batch = writeBatch(this.fs);
+      for (let i = 0; i < count; i++) {
+        const code = accessCode(length);
+        codes.push(code);
+        batch.set(doc(this.fs, 'accessCodes', code), { tier, expiresAt, allowedUids, createdBy: uid, createdAt: Date.now(), usedBy: null, usedAt: null, revoked: false });
+      }
+      await this.guard(() => batch.commit(), 'Only the developer account can make codes.');
+      return codes;
+    },
+
+    listSurgeCodes: async (): Promise<AccessCode[]> => {
+      this.requireAdmin();
+      const snap = await this.guard(() => getDocs(query(collection(this.fs, 'accessCodes'), orderBy('createdAt', 'desc'), limit(200))));
+      return snap.docs.map((d) => {
+        const c = d.data();
+        return {
+          code: d.id,
+          tier: c.tier === 'full' ? 'full' : 'basic',
+          expiresAt: num(c.expiresAt),
+          allowedUids: Array.isArray(c.allowedUids) ? c.allowedUids : [],
+          createdBy: text(c.createdBy),
+          createdAt: num(c.createdAt),
+          usedBy: c.usedBy ?? null,
+          usedAt: c.usedAt == null ? null : num(c.usedAt),
+          revoked: c.revoked === true,
+        };
+      });
+    },
+
+    revokeSurgeCode: async (code: string) => {
+      this.requireAdmin();
+      await this.guard(() => updateDoc(doc(this.fs, 'accessCodes', code), { revoked: true }));
+    },
+
+    createPrivateChat: async (name: string): Promise<Server> => {
+      const uid = this.requireAdmin();
+      const clean = name.trim();
+      if (clean.length < 2 || clean.length > 100) throw new ApiError('Give the chat a name (2–100 characters).');
+      const sref = doc(collection(this.fs, 'servers'));
+      const server: Server = { id: sref.id, name: clean, iconUrl: null, ownerId: uid, memberIds: [uid], createdAt: Date.now(), private: true };
+      const tref = doc(collection(sref, 'channels'));
+      const vref = doc(collection(sref, 'channels'));
+      const batch = writeBatch(this.fs);
+      batch.set(sref, server);
+      batch.set(tref, { id: tref.id, type: 'text', serverId: sref.id, name: 'chat', topic: 'Private chat', position: 0, recipientIds: [], lastMessageAt: 0 });
+      batch.set(vref, { id: vref.id, type: 'voice', serverId: sref.id, name: 'Call', topic: '', position: 1, recipientIds: [], lastMessageAt: 0 });
+      await this.guard(() => batch.commit(), 'Only the developer account can make private chats.');
+      return server;
+    },
+
+    generateChatCodes: async (serverId, { expiresAt, count, length, usernames }) => {
+      const uid = this.requireAdmin();
+      const s = this.ownedServer(serverId);
+      if (!s.private) throw new ApiError('That isn’t a private chat.');
+      this.checkCodeInput(count, length, expiresAt);
+      const allowedUids = await this.uidsFor(usernames);
+      if (allowedUids.length === 0) throw new ApiError('Private chat codes only work for the people you list. Add at least one username.');
+      const codes: string[] = [];
+      const batch = writeBatch(this.fs);
+      for (let i = 0; i < count; i++) {
+        const code = accessCode(length).toLowerCase();
+        codes.push(code);
+        batch.set(doc(this.fs, 'invites', code), { serverId, createdBy: uid, createdAt: Date.now(), expiresAt, allowedUids });
+      }
+      await this.guard(() => batch.commit());
+      return codes;
+    },
+
+    listChatCodes: async (serverId: ID): Promise<ChatInvite[]> => {
+      const uid = this.requireAdmin();
+      const snap = await this.guard(() => getDocs(query(collection(this.fs, 'invites'), where('createdBy', '==', uid), where('serverId', '==', serverId))));
+      return snap.docs
+        .map((d) => {
+          const c = d.data();
+          return {
+            code: d.id,
+            serverId,
+            expiresAt: c.expiresAt == null ? null : num(c.expiresAt),
+            allowedUids: Array.isArray(c.allowedUids) ? c.allowedUids : [],
+            createdAt: num(c.createdAt),
+          };
+        })
+        .sort((a, b) => b.createdAt - a.createdAt);
+    },
+
+    revokeChatCode: async (code: string) => {
+      this.requireAdmin();
+      await this.guard(() => deleteDoc(doc(this.fs, 'invites', code)));
+    },
+  };
+
   // ── premium ───────────────────────────────────────────
 
   async getPlans(): Promise<PremiumPlan[]> {
@@ -1540,7 +1763,7 @@ export class FirebaseBackend implements Backend {
     const link = config.stripeLinks[tier];
     if (!link) {
       throw new ApiError(
-        `Payments aren't set up yet. The app owner can add Stripe Payment Links (see SETUP.md), or grant ${PREMIUM_NAME} by hand in the Firebase console.`,
+        `Card payments aren't set up. Ask the app's developer for a ${PREMIUM_NAME} code and redeem it below.`,
       );
     }
     const url = new URL(link);

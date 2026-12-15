@@ -292,9 +292,11 @@ function ChannelIntro({ channelId }: { channelId: ID }) {
       </div>
       <h2>Welcome to #{ch.name}!</h2>
       <p>This is the start of the #{ch.name} channel.{ch.topic && <> {ch.topic}</>}</p>
-      <button className="link" onClick={() => openModal({ kind: 'invite', serverId: ch.serverId! })}>
-        Invite your friends
-      </button>
+      {!useStore.getState().servers[ch.serverId!]?.private && (
+        <button className="link" onClick={() => openModal({ kind: 'invite', serverId: ch.serverId! })}>
+          Invite your friends
+        </button>
+      )}
     </div>
   );
 }

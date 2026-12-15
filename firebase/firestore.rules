@@ -18,6 +18,8 @@ service cloud.firestore {
     // 2,000 characters, or 4,000 with any premium tier.
     function lengthOk(c) { return c is string && (c.size() <= 2000 || (c.size() <= 4000 && myTier() != 'none')); }
     function nowMs() { return request.time.toMillis(); }
+    // The app's developer: an admins/{uid} doc that only exists if you made it in the Firebase console.
+    function isAdmin() { return signedIn() && exists(/databases/$(database)/documents/admins/$(me())); }
 
     // ── users & usernames ────────────────────────────────
     function validUser(d) {
@@ -33,6 +35,11 @@ service cloud.firestore {
         && (d.bannerUrl == null || d.premium == 'full')
         && (d.themeColors == null || (d.premium == 'full' && d.themeColors is list && d.themeColors.size() == 2))
         && d.onboarded is bool;
+    }
+    function redeemsCode(d) {
+      let before = get(/databases/$(database)/documents/accessCodes/$(d.redeemedCode)).data;
+      let after = getAfter(/databases/$(database)/documents/accessCodes/$(d.redeemedCode)).data;
+      return before.usedBy == null && after.usedBy == me() && d.premium == before.tier && d.premiumSince is int;
     }
     function ownsUsername(d) {
       return getAfter(/databases/$(database)/documents/usernames/$(d.username)).data.uid == me();
@@ -50,10 +57,13 @@ service cloud.firestore {
         && request.resource.data.bot == false;
       // Premium, badges and ids can only be changed from the Firebase console (or a trusted
       // backend like the Stripe extension) — never by the user themselves.
-      allow update: if signedIn() && me() == uid
-        && !changed().hasAny(['id', 'premium', 'premiumSince', 'badges', 'bot', 'createdAt'])
-        && validUser(request.resource.data)
-        && (!changed().hasAny(['username']) || ownsUsername(request.resource.data));
+      allow update: if signedIn() && me() == uid && (
+        (!changed().hasAny(['id', 'premium', 'premiumSince', 'badges', 'bot', 'createdAt', 'redeemedCode'])
+          && validUser(request.resource.data)
+          && (!changed().hasAny(['username']) || ownsUsername(request.resource.data)))
+        // Premium only by redeeming an unused developer code, in the same write that uses it up.
+        || (onlyChanged(['premium', 'premiumSince', 'redeemedCode']) && redeemsCode(request.resource.data))
+      );
 
       // Friend list. Each person has their own copy: A→B "outgoing" + B→A "incoming", both
       // "friend" once accepted. "blocked" is one-sided.
@@ -90,6 +100,43 @@ service cloud.firestore {
         && request.resource.data.status in ['online', 'idle', 'dnd', 'invisible'];
     }
 
+    // ── developer: admins, Surge codes ───────────────────
+    match /admins/{uid} {
+      allow get: if signedIn() && me() == uid;
+      // Only the hash of the developer password is stored (see src/lib/devPassword.ts).
+      allow update: if signedIn() && me() == uid
+        && onlyChanged(['devSalt', 'devHash', 'devIter'])
+        && request.resource.data.devSalt is string
+        && request.resource.data.devHash is string
+        && request.resource.data.devIter is int;
+      // create / delete: Firebase console only
+    }
+
+    match /accessCodes/{code} {
+      allow get: if signedIn();
+      allow list, delete: if isAdmin();
+      allow create: if isAdmin()
+        && code.matches('^[A-Z0-9]{9,10}$')
+        && request.resource.data.keys().hasOnly(['tier', 'expiresAt', 'allowedUids', 'createdBy', 'createdAt', 'usedBy', 'usedAt', 'revoked'])
+        && request.resource.data.tier in ['basic', 'full']
+        && request.resource.data.expiresAt is int
+        && request.resource.data.allowedUids is list
+        && request.resource.data.createdBy == me()
+        && request.resource.data.usedBy == null
+        && request.resource.data.revoked == false;
+      allow update: if (isAdmin() && onlyChanged(['revoked']))
+        // redeem: unused, not cancelled, not expired, for you, and your profile records it
+        || (signedIn()
+          && onlyChanged(['usedBy', 'usedAt'])
+          && resource.data.usedBy == null
+          && request.resource.data.usedBy == me()
+          && request.resource.data.usedAt is int
+          && resource.data.revoked != true
+          && resource.data.expiresAt > nowMs()
+          && (resource.data.allowedUids.size() == 0 || me() in resource.data.allowedUids)
+          && getAfter(/databases/$(database)/documents/users/$(me())).data.get('redeemedCode', '') == code);
+    }
+
     // usernames/{name} → { uid }. Guarantees every username is unique.
     match /usernames/{name} {
       allow get: if signedIn();
@@ -124,13 +171,23 @@ service cloud.firestore {
         || (onlyChanged(['reactions']) && request.resource.data.reactions is list && request.resource.data.reactions.size() <= 20);
     }
 
+    // An invite works for this server, hasn't expired, and (if it lists people) lists you.
+    function inviteAllows(code, sid) {
+      let inv = get(/databases/$(database)/documents/invites/$(code)).data;
+      return inv.serverId == sid
+        && (inv.get('expiresAt', null) == null || inv.get('expiresAt', 0) > nowMs())
+        && (inv.get('allowedUids', []).size() == 0 || me() in inv.get('allowedUids', []));
+    }
+
     match /servers/{sid} {
       allow read: if signedIn() && me() in resource.data.memberIds;
       allow create: if signedIn()
         && request.resource.data.id == sid
         && request.resource.data.ownerId == me()
         && request.resource.data.memberIds == [me()]
-        && validServer(request.resource.data);
+        && validServer(request.resource.data)
+        // private chats are made by the developer only
+        && (request.resource.data.get('private', false) != true || isAdmin());
       allow delete: if signedIn() && resource.data.ownerId == me();
       allow update: if signedIn() && (
         // owner: rename, change icon, kick (never add people directly)
@@ -150,7 +207,7 @@ service cloud.firestore {
           && request.resource.data.memberIds.size() <= 1000
           && request.resource.data.joinInvite.split(':').size() == 2
           && request.resource.data.joinInvite.split(':')[1] == me()
-          && get(/databases/$(database)/documents/invites/$(request.resource.data.joinInvite.split(':')[0])).data.serverId == sid)
+          && inviteAllows(request.resource.data.joinInvite.split(':')[0], sid))
       );
 
       match /channels/{cid} {
@@ -179,9 +236,14 @@ service cloud.firestore {
       allow list: if signedIn() && resource.data.createdBy == me();
       allow create: if signedIn()
         && code.size() >= 6 && code.size() <= 32
-        && request.resource.data.keys().hasOnly(['serverId', 'createdBy', 'createdAt'])
+        && request.resource.data.keys().hasOnly(['serverId', 'createdBy', 'createdAt', 'expiresAt', 'allowedUids'])
         && request.resource.data.createdBy == me()
-        && isMember(request.resource.data.serverId);
+        && isMember(request.resource.data.serverId)
+        // private chats: only the owner makes codes, and each lists who it works for
+        && (serverData(request.resource.data.serverId).get('private', false) != true
+          || (serverData(request.resource.data.serverId).ownerId == me()
+            && request.resource.data.allowedUids is list
+            && request.resource.data.allowedUids.size() > 0));
       allow delete: if signedIn() && resource.data.createdBy == me();
     }
 

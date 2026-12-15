@@ -20,10 +20,11 @@ The whole setup takes about 15 minutes, once.
 2. Give it a nickname (e.g. `Pulse web`). Leave "Firebase Hosting" **unticked**, then click **Register app**.
 3. You'll see a block of code with `const firebaseConfig = { apiKey: "...", ... }`. Keep this page open; you'll need these values in step 6.
 
-## 3. Turn on Google sign-in
+## 3. Turn on Google and email sign-in
 
 1. In the left menu: **Build → Authentication → Get started**.
 2. In the **Sign-in method** tab, click **Google**, flip **Enable** on, pick your email as the support email, and click **Save**.
+3. Click **Add new provider → Email/Password**, flip the first switch (**Email/Password**) on, and click **Save**. This lets people sign up with an email and password instead of Google.
 3. Open the **Settings** tab, then **Authorized domains**, then **Add domain**, and add `<your-github-username>.github.io` (no `https://`, no repo name).
    - `localhost` is already there, so you can test on your own computer.
 
@@ -40,7 +41,7 @@ The whole setup takes about 15 minutes, once.
 3. Copy the database URL shown at the top. It looks like `https://pulse-xxxx-default-rtdb.firebaseio.com` or `https://pulse-xxxx-default-rtdb.europe-west1.firebasedatabase.app`.
 4. Open the **Rules** tab, replace everything with the contents of [`firebase/database.rules.json`](firebase/database.rules.json), and click **Publish**.
 
-> ⚠️ Don't skip publishing the rules in steps 4 and 5. They're what stop people from reading other people's DMs or giving themselves premium. With the rules in place, the app has been checked against 26 cheating attempts (impersonating someone, joining servers without an invite, reading private DMs, etc.), and all of them are blocked.
+> ⚠️ Don't skip publishing the rules in steps 4 and 5. If you published them before, publish them again whenever `firebase/firestore.rules` or `firebase/database.rules.json` changes (the code and private-chat rules were added later). They're what stop people from reading other people's DMs or giving themselves premium. With the rules in place, the app has been checked against 26 cheating attempts (impersonating someone, joining servers without an invite, reading private DMs, etc.), and all of them are blocked.
 
 ## 6. Put the config in the project
 
@@ -99,6 +100,21 @@ The whole setup takes about 15 minutes, once.
 
 ---
 
+## 9. Become the developer (codes and private chats)
+
+The developer panel makes Surge codes and private-chat join codes. Only accounts you mark here can open it.
+
+1. Sign in to your published site, then open **Settings → My Account**. Under **Your user ID**, click **Copy**.
+2. In the Firebase console, go to **Firestore Database → Data → Start collection**. Name it `admins`.
+3. For **Document ID**, paste your user ID. Add one field: name `role`, type string, value `developer`. Click **Save**.
+4. Back on the site, a **Developer → Codes & private chats** section appears in Settings. The first time you open it, choose your developer password.
+   - It's saved in Firebase as a scrambled hash, never as the password itself.
+   - Pick a fresh one you've never pasted anywhere (not into a chat, either).
+
+**Surge codes:** pick the plan, an expiry date, how many, and 9 or 10 characters. You can also limit a code to certain usernames. Send someone a code; they enter it in **Settings → Surge → Have a code?**. Each code works once. The security rules reject codes that are expired, cancelled, already used, or meant for someone else.
+
+**Private chats:** create one, then generate join codes for specific usernames with an expiry date. Those people enter the code under **+ → Join a Server**. A code only works for the usernames it lists, and only until it expires.
+
 ## Good to know
 
 **Free plan limits.** These are plenty for a group of friends:
@@ -113,7 +129,7 @@ The whole setup takes about 15 minutes, once.
 
 **Calls on strict networks.** Calls connect directly between browsers. That works on most home Wi-Fi, but some school, work and mobile networks block it. To fix that, sign up with a TURN provider and put its details in `VITE_ICE_SERVERS` in `.env.production` (there's an example line in the file).
 
-**Surge (premium).** A static site can't safely take payments by itself, so there are two options:
+**Surge (premium).** The main way is the codes from step 9. A static site can't safely take card payments by itself, so for real payments there are two options:
 - **Give it out by hand.** Firebase console → Firestore → `users` → pick the person → set `premium` to `"full"` (or `"basic"`) and `premiumSince` to a number like `1765700000000`. Their perks appear instantly. Only you can do this, because the app's own rules block it.
 - **Take payments with Stripe Payment Links.**
   1. Create a recurring product in Stripe and make a Payment Link for it.

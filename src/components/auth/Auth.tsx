@@ -31,6 +31,10 @@ export function Login() {
   const [accounts, setAccounts] = useState<User[]>(() => demo?.listDemoAccounts() ?? []);
   const [name, setName] = useState('');
   const [emuName, setEmuName] = useState('');
+  const [emailMode, setEmailMode] = useState<'signin' | 'signup'>('signin');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const emailAuth = !!backend.signInWithEmail;
   const popup = backend.signInWithGooglePopup?.bind(backend);
   const emulatorsDown = useEmulatorsDown();
   const setupProblem =
@@ -117,6 +121,58 @@ export function Login() {
           </div>
         )}
       </div>
+
+      {emailAuth && !setupProblem && !busy && (
+        <>
+          <div className="or">
+            <span>or use email</span>
+          </div>
+          <form
+            className="email-form"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void signIn(() =>
+                emailMode === 'signin' ? backend.signInWithEmail!(email, password) : backend.signUpWithEmail!(email, password),
+              );
+            }}
+          >
+            <input id="auth-email" className="input" type="email" autoComplete="email" placeholder="Email" value={email} onChange={(e) => setEmail(e.target.value)} />
+            <input
+              id="auth-password"
+              className="input"
+              type="password"
+              autoComplete={emailMode === 'signin' ? 'current-password' : 'new-password'}
+              placeholder={emailMode === 'signin' ? 'Password' : 'Password (8+ characters)'}
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+            />
+            <button className="btn primary full" disabled={!email.trim() || !password}>
+              {emailMode === 'signin' ? 'Sign in' : 'Create account'}
+            </button>
+          </form>
+          <p className="muted small">
+            {emailMode === 'signin' ? (
+              <>
+                New here?{' '}
+                <button className="link" onClick={() => setEmailMode('signup')}>
+                  Create an account
+                </button>
+                {' · '}
+                <button className="link" onClick={() => void run(() => backend.sendPasswordReset!(email), 'Check your email for a reset link')}>
+                  Forgot password?
+                </button>
+              </>
+            ) : (
+              <>
+                Have an account?{' '}
+                <button className="link" onClick={() => setEmailMode('signin')}>
+                  Sign in
+                </button>
+              </>
+            )}
+          </p>
+        </>
+      )}
 
       {busy && (
         <div className="auth-busy">

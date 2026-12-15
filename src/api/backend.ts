@@ -1,5 +1,7 @@
 import { config } from '../config';
 import type {
+  AccessCode,
+  ChatInvite,
   Attachment,
   CallSignal,
   Channel,
@@ -41,6 +43,14 @@ export interface Backend {
   signInWithGooglePopup?(): Promise<void>;
   /** Local-emulator-only sign-in with a fake Google account. */
   signInWithEmulator?(name: string): Promise<void>;
+  /** Email + password accounts (Firebase). */
+  signInWithEmail?(email: string, password: string): Promise<void>;
+  signUpWithEmail?(email: string, password: string): Promise<void>;
+  sendPasswordReset?(email: string): Promise<void>;
+  /** Turn a Surge code from the developer into premium. */
+  redeemCode?(code: string): Promise<{ tier: Exclude<PremiumTier, 'none'> }>;
+  /** Developer panel (only works for admins). */
+  readonly dev?: DevTools;
   signOut(): Promise<void>;
 
   // ── Realtime ──────────────────────────────────────────
@@ -96,6 +106,20 @@ export interface Backend {
 }
 
 export type GatewayStatus = 'connecting' | 'connected' | 'reconnecting' | 'closed';
+
+export interface DevTools {
+  /** Whether you've set your developer password yet. */
+  hasDevPassword(): Promise<boolean>;
+  setDevPassword(password: string): Promise<void>;
+  checkDevPassword(password: string): Promise<boolean>;
+  generateSurgeCodes(input: { tier: Exclude<PremiumTier, 'none'>; expiresAt: number; count: number; length: number; usernames: string[] }): Promise<string[]>;
+  listSurgeCodes(): Promise<AccessCode[]>;
+  revokeSurgeCode(code: string): Promise<void>;
+  createPrivateChat(name: string): Promise<Server>;
+  generateChatCodes(serverId: ID, input: { expiresAt: number | null; count: number; length: number; usernames: string[] }): Promise<string[]>;
+  listChatCodes(serverId: ID): Promise<ChatInvite[]>;
+  revokeChatCode(code: string): Promise<void>;
+}
 
 /** Mock-only helpers for signing in without Google. */
 export interface DemoAuth {

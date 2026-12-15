@@ -40,12 +40,13 @@ This packs the whole app (HTML, styles and all JavaScript) into one self-contain
 
 | | |
 |---|---|
-| **Auth** | Google sign-in (Firebase Auth), then onboarding to pick a unique username |
+| **Auth** | Google sign-in or email + password (Firebase Auth), then onboarding to pick a unique username |
 | **Servers** | create, join by invite code or `?invite=<code>` link, icons, text and voice channels, owner settings, kick, leave/delete |
 | **Chat** | markdown (bold, italics, code, spoilers, quotes), @mentions with autocomplete, replies, edit/delete, reactions, emoji picker and `:shortcodes:`, file and image uploads (drag & drop, paste), typing indicators, unread and mention badges, infinite scroll |
 | **DMs & friends** | friend requests, accept/ignore, block, online/all/pending lists, "Active now" |
 | **Calls** | voice channels and 1:1 DM calls with ringing, mute, deafen, camera, screen share, speaking indicators, focus view |
 | **Profiles** | display name, username, pronouns, bio, custom status, presence (online/idle/DND/invisible), avatar |
+| **Developer panel** | Surge codes (9–10 characters, with expiry dates, optionally for specific usernames), and private chats that only people with a code made for them can join |
 | **Surge (premium)** | 2 tiers; perks: banner, two-colour profile theme, GIF avatar, 4k-char messages, bigger uploads, 1080p60 screen share, badge |
 
 ## Connecting your own server instead (optional)

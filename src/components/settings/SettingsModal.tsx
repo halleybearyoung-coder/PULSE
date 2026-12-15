@@ -1,4 +1,4 @@
-import { Check, Gem, Lock, LogOut, Mic, Sparkles, Video, X } from 'lucide-react';
+import { Check, Copy, Gem, KeyRound, Lock, LogOut, Mic, Sparkles, Video, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { backend, demoAuth } from '../../api/backend';
 import { callManager, camConstraints, getAvPrefs, micConstraints, setAvPrefs, type AvPrefs } from '../../calls/CallManager';
@@ -10,6 +10,7 @@ import type { Me, PremiumPlan, ProfilePatch, User } from '../../types';
 import { ImagePicker } from '../modals/Modals';
 import { ProfileBody } from '../ProfileCard';
 import { Avatar, Field, Spinner } from '../ui';
+import { DeveloperTab } from './DeveloperTab';
 import { SaveBar, SettingsLayout } from './SettingsLayout';
 
 type Tab = SettingsTab | 'logout';
@@ -42,6 +43,7 @@ export function SettingsModal({ initialTab }: { initialTab?: SettingsTab }) {
           title: 'App Settings',
           items: [{ id: 'voice', label: 'Voice & Video' }, ...(demo ? [{ id: 'demo' as const, label: 'Demo Data' }] : [])],
         },
+        ...(me.admin && backend.dev ? [{ title: 'Developer', items: [{ id: 'developer' as const, label: 'Codes & private chats', icon: <KeyRound size={16} /> }] }] : []),
         { items: [{ id: 'logout', label: 'Log Out', danger: true, icon: <LogOut size={16} /> }] },
       ]}
     >
@@ -50,6 +52,7 @@ export function SettingsModal({ initialTab }: { initialTab?: SettingsTab }) {
       {tab === 'premium' && <PremiumTab me={me} />}
       {tab === 'voice' && <VoiceTab />}
       {tab === 'demo' && <DemoTab />}
+      {tab === 'developer' && <DeveloperTab />}
     </SettingsLayout>
   );
 }
@@ -160,6 +163,20 @@ function AccountTab({ me, onEditProfile }: { me: Me; onEditProfile: () => void }
         </div>
       </div>
       <p className="muted small">Member since {formatShortDate(me.createdAt)}</p>
+      {backend.kind === 'firebase' && (
+        <div className="hint-box">
+          <b>Your user ID</b>
+          <div className="row gap">
+            <code className="grow">{me.id}</code>
+            <button className="btn secondary small" onClick={() => navigator.clipboard.writeText(me.id).then(() => toast('Copied', 'success'), () => {})}>
+              <Copy size={14} /> Copy
+            </button>
+          </div>
+          <span className="muted small">
+            {me.admin ? "This account is the app's developer." : 'To make this account the developer, see "Become the developer" in SETUP.md.'}
+          </span>
+        </div>
+      )}
     </>
   );
 }
@@ -312,6 +329,42 @@ function PremiumLink({ onClick }: { onClick: () => void }) {
 
 // ── Premium ───────────────────────────────────────────
 
+function RedeemCode() {
+  const [code, setCode] = useState('');
+  const [busy, setBusy] = useState(false);
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    const r = await run(() => backend.redeemCode!(code));
+    setBusy(false);
+    if (r) {
+      setCode('');
+      toast(`${r.tier === 'full' ? PREMIUM_NAME : `${PREMIUM_NAME} Basic`} is now on. Enjoy! ✨`, 'success');
+    }
+  };
+  return (
+    <form className="redeem" onSubmit={submit}>
+      <label htmlFor="redeem-code">
+        <b>Have a code?</b> <span className="muted">Enter the code you got from the app's developer.</span>
+      </label>
+      <div className="row gap">
+        <input
+          id="redeem-code"
+          className="input grow code-input"
+          placeholder="e.g. K7Q2MX9AB4"
+          maxLength={12}
+          autoComplete="off"
+          value={code}
+          onChange={(e) => setCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''))}
+        />
+        <button className="btn premium" disabled={busy || code.length < 9}>
+          {busy ? <Spinner size={16} /> : 'Redeem'}
+        </button>
+      </div>
+    </form>
+  );
+}
+
 function PremiumTab({ me }: { me: Me }) {
   const [plans, setPlans] = useState<PremiumPlan[]>(PLANS);
   const [busy, setBusy] = useState<string | null>(null);
@@ -340,6 +393,7 @@ function PremiumTab({ me }: { me: Me }) {
           </div>
         )}
       </div>
+      {backend.redeemCode && <RedeemCode />}
       <div className="plans">
         {plans.map((p) => {
           const current = me.premium === p.tier;

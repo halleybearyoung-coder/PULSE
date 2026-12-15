@@ -21,6 +21,7 @@ import {
   X,
   Pencil,
   Signal,
+  Lock,
 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { backend } from '../api/backend';
@@ -53,7 +54,11 @@ export function ChannelSidebar({ serverId }: { serverId: ID }) {
   const voiceChannels = channels.filter((c) => c.type === 'voice');
 
   const menuItems: (MenuItem | 'sep')[] = [
-    { label: 'Invite People', icon: <UserPlus size={16} />, onClick: () => openModal({ kind: 'invite', serverId }) },
+    server.private
+      ? isOwner
+        ? { label: 'Make join codes', icon: <UserPlus size={16} />, onClick: () => openModal({ kind: 'settings', tab: 'developer' }) }
+        : 'sep' as const
+      : { label: 'Invite People', icon: <UserPlus size={16} />, onClick: () => openModal({ kind: 'invite', serverId }) },
     ...(isOwner
       ? [
           { label: 'Server Settings', icon: <Settings size={16} />, onClick: () => openModal({ kind: 'serverSettings', serverId }) },
@@ -100,7 +105,9 @@ export function ChannelSidebar({ serverId }: { serverId: ID }) {
           setMenu(menu ? null : { x: r.left + 8, y: r.bottom + 4 });
         }}
       >
-        <span className="truncate">{server.name}</span>
+        <span className="truncate">
+          {server.private && <Lock size={14} className="private-lock" aria-label="Private chat" />} {server.name}
+        </span>
         {menu ? <X size={18} /> : <ChevronDown size={18} />}
       </button>
       {menu && <Menu items={menuItems} x={menu.x} y={menu.y} onClose={() => setMenu(null)} />}
