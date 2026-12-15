@@ -1,0 +1,115 @@
+import { config } from '../config';
+import type {
+  Attachment,
+  CallSignal,
+  Channel,
+  ChannelType,
+  GatewayEvent,
+  ID,
+  Me,
+  Message,
+  PremiumPlan,
+  PremiumTier,
+  ProfilePatch,
+  Server,
+  User,
+  VoiceStateInput,
+} from '../types';
+import { FirebaseBackend } from './firebase/FirebaseBackend';
+import { MockBackend } from './mock/MockBackend';
+import { RemoteBackend } from './remote/RemoteBackend';
+export { AuthError } from './errors';
+
+export type UploadPurpose = 'avatar' | 'banner' | 'icon' | 'attachment';
+
+/**
+ * Everything the UI needs from a server. Two implementations ship:
+ *  - MockBackend   – runs entirely in the browser so you can build/test the UI today.
+ *  - RemoteBackend – REST + WebSocket client for your real server (see docs/API.md).
+ */
+export interface Backend {
+  readonly kind: 'mock' | 'remote' | 'firebase';
+  /** Set when the backend can't work yet (e.g. missing config); shown on the sign-in screen. */
+  readonly setupProblem?: string | null;
+
+  // ── Auth ──────────────────────────────────────────────
+  /** True if a stored session exists (token / cookie). */
+  restoreSession(): Promise<boolean>;
+  /** Exchange a Google Identity Services ID token for a Pulse session. */
+  signInWithGoogle(idToken: string): Promise<void>;
+  /** Backends with their own Google popup (Firebase) implement this instead of the GIS button. */
+  signInWithGooglePopup?(): Promise<void>;
+  /** Local-emulator-only sign-in with a fake Google account. */
+  signInWithEmulator?(name: string): Promise<void>;
+  signOut(): Promise<void>;
+
+  // ── Realtime ──────────────────────────────────────────
+  /** Open the gateway. The first event delivered is READY. Returns a disconnect function. */
+  connect(onEvent: (e: GatewayEvent) => void, onStatus?: (s: GatewayStatus) => void): () => void;
+
+  // ── Users ─────────────────────────────────────────────
+  updateMe(patch: ProfilePatch): Promise<Me>;
+  checkUsername(username: string): Promise<{ available: boolean; reason?: string }>;
+  getUser(id: ID): Promise<User>;
+  uploadFile(file: File | Blob, purpose: UploadPurpose): Promise<Attachment>;
+
+  // ── Servers ───────────────────────────────────────────
+  createServer(input: { name: string; iconUrl?: string | null }): Promise<Server>;
+  updateServer(id: ID, patch: { name?: string; iconUrl?: string | null }): Promise<Server>;
+  deleteServer(id: ID): Promise<void>;
+  leaveServer(id: ID): Promise<void>;
+  createInvite(serverId: ID): Promise<string>;
+  joinServer(code: string): Promise<Server>;
+  listMembers(serverId: ID): Promise<User[]>;
+  kickMember(serverId: ID, userId: ID): Promise<void>;
+
+  // ── Channels ──────────────────────────────────────────
+  createChannel(serverId: ID, input: { name: string; type: Extract<ChannelType, 'text' | 'voice'>; topic?: string }): Promise<Channel>;
+  updateChannel(id: ID, patch: { name?: string; topic?: string }): Promise<Channel>;
+  deleteChannel(id: ID): Promise<void>;
+  openDM(userId: ID): Promise<Channel>;
+
+  // ── Messages ──────────────────────────────────────────
+  getMessages(channelId: ID, opts?: { before?: ID; limit?: number }): Promise<Message[]>;
+  sendMessage(channelId: ID, input: { content: string; replyToId?: ID | null; attachments?: Attachment[]; nonce: string }): Promise<Message>;
+  editMessage(channelId: ID, messageId: ID, content: string): Promise<Message>;
+  deleteMessage(channelId: ID, messageId: ID): Promise<void>;
+  addReaction(channelId: ID, messageId: ID, emoji: string): Promise<void>;
+  removeReaction(channelId: ID, messageId: ID, emoji: string): Promise<void>;
+  sendTyping(channelId: ID): Promise<void>;
+
+  // ── Friends ───────────────────────────────────────────
+  sendFriendRequest(username: string): Promise<void>;
+  acceptFriend(userId: ID): Promise<void>;
+  removeRelationship(userId: ID): Promise<void>;
+  blockUser(userId: ID): Promise<void>;
+
+  // ── Voice / video ─────────────────────────────────────
+  updateVoiceState(state: VoiceStateInput): void;
+  sendSignal(signal: CallSignal): void;
+
+  // ── Premium ───────────────────────────────────────────
+  getPlans(): Promise<PremiumPlan[]>;
+  /** Mock: upgrades instantly. Remote: returns a checkout URL (e.g. Stripe) to redirect to. */
+  subscribe(tier: Exclude<PremiumTier, 'none'>): Promise<{ checkoutUrl?: string }>;
+  cancelSubscription(): Promise<void>;
+}
+
+export type GatewayStatus = 'connecting' | 'connected' | 'reconnecting' | 'closed';
+
+/** Mock-only helpers for signing in without Google. */
+export interface DemoAuth {
+  listDemoAccounts(): User[];
+  continueAs(userId: ID): Promise<void>;
+  createDemoAccount(input: { displayName: string; email?: string }): Promise<void>;
+  resetDemoData(): void;
+}
+
+export { friendlyFirebaseError } from './firebase/FirebaseBackend';
+
+export const backend: Backend =
+  config.backend === 'firebase' ? new FirebaseBackend() : config.backend === 'remote' ? new RemoteBackend() : new MockBackend();
+
+export function demoAuth(): DemoAuth | null {
+  return backend instanceof MockBackend ? backend : null;
+}

@@ -1,0 +1,223 @@
+rules_version = '2';
+
+// Pulse security rules. These replace a backend server: every read and write from the app is
+// checked here. Publish them with `npx firebase-tools deploy --only firestore:rules,database`
+// or paste this file into Firebase console → Firestore → Rules.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ── helpers ──────────────────────────────────────────
+    function signedIn() { return request.auth != null; }
+    function me() { return request.auth.uid; }
+    function changed() { return request.resource.data.diff(resource.data).affectedKeys(); }
+    function onlyChanged(keys) { return changed().hasOnly(keys); }
+    function textOf(v, min, max) { return v is string && v.size() >= min && v.size() <= max; }
+    function optImage(v, max) { return v == null || (v is string && v.size() <= max); }
+
+    function myTier() { return get(/databases/$(database)/documents/users/$(me())).data.premium; }
+    // 2,000 characters, or 4,000 with any premium tier.
+    function lengthOk(c) { return c is string && (c.size() <= 2000 || (c.size() <= 4000 && myTier() != 'none')); }
+    function nowMs() { return request.time.toMillis(); }
+
+    // ── users & usernames ────────────────────────────────
+    function validUser(d) {
+      return textOf(d.username, 2, 32) && d.username.matches('^[a-z0-9_.]{2,32}$') && !d.username.matches('.*[.][.].*')
+        && textOf(d.displayName, 1, 32)
+        && textOf(d.bio, 0, 190)
+        && textOf(d.pronouns, 0, 40)
+        && textOf(d.customStatus, 0, 128)
+        && textOf(d.accentColor, 0, 32)
+        && optImage(d.avatarUrl, 700000)
+        && optImage(d.bannerUrl, 700000)
+        // premium perks
+        && (d.bannerUrl == null || d.premium == 'full')
+        && (d.themeColors == null || (d.premium == 'full' && d.themeColors is list && d.themeColors.size() == 2))
+        && d.onboarded is bool;
+    }
+    function ownsUsername(d) {
+      return getAfter(/databases/$(database)/documents/usernames/$(d.username)).data.uid == me();
+    }
+
+    match /users/{uid} {
+      allow read: if signedIn();
+      allow create: if signedIn() && me() == uid
+        && request.resource.data.id == uid
+        && validUser(request.resource.data)
+        && ownsUsername(request.resource.data)
+        && request.resource.data.premium == 'none'
+        && request.resource.data.premiumSince == null
+        && request.resource.data.badges.size() == 0
+        && request.resource.data.bot == false;
+      // Premium, badges and ids can only be changed from the Firebase console (or a trusted
+      // backend like the Stripe extension) — never by the user themselves.
+      allow update: if signedIn() && me() == uid
+        && !changed().hasAny(['id', 'premium', 'premiumSince', 'badges', 'bot', 'createdAt'])
+        && validUser(request.resource.data)
+        && (!changed().hasAny(['username']) || ownsUsername(request.resource.data));
+
+      // Friend list. Each person has their own copy: A→B "outgoing" + B→A "incoming", both
+      // "friend" once accepted. "blocked" is one-sided.
+      match /relationships/{other} {
+        allow get: if signedIn() && (me() == uid || me() == other);
+        allow list: if signedIn() && me() == uid;
+        allow create, update: if signedIn()
+          && request.resource.data.keys().hasOnly(['userId', 'type', 'since'])
+          && request.resource.data.userId == other
+          && request.resource.data.since is int
+          && (
+            // my own list
+            (me() == uid && (
+              request.resource.data.type in ['outgoing', 'blocked']
+              || (request.resource.data.type == 'friend' && resource != null && resource.data.type == 'incoming')
+            ))
+            // the other person's copy: deliver a request, or confirm their request to me
+            || (me() == other && (
+              (request.resource.data.type == 'incoming' && resource == null)
+              || (request.resource.data.type == 'friend' && resource != null && resource.data.type == 'outgoing')
+            ))
+          );
+        allow delete: if signedIn() && (me() == uid || (me() == other && resource.data.type != 'blocked'));
+      }
+    }
+
+    match /userPrivate/{uid} {
+      allow read: if signedIn() && me() == uid;
+      allow create: if signedIn() && me() == uid
+        && request.resource.data.keys().hasOnly(['email', 'status'])
+        && request.resource.data.email == request.auth.token.get('email', '')
+        && request.resource.data.status in ['online', 'idle', 'dnd', 'invisible'];
+      allow update: if signedIn() && me() == uid && onlyChanged(['status'])
+        && request.resource.data.status in ['online', 'idle', 'dnd', 'invisible'];
+    }
+
+    // usernames/{name} → { uid }. Guarantees every username is unique.
+    match /usernames/{name} {
+      allow get: if signedIn();
+      allow create: if signedIn() && request.resource.data.uid == me()
+        && getAfter(/databases/$(database)/documents/users/$(me())).data.username == name;
+      allow delete: if signedIn() && resource.data.uid == me()
+        && getAfter(/databases/$(database)/documents/users/$(me())).data.username != name;
+    }
+
+    // ── servers ──────────────────────────────────────────
+    function serverData(sid) { return get(/databases/$(database)/documents/servers/$(sid)).data; }
+    function isMember(sid) { return signedIn() && me() in serverData(sid).memberIds; }
+    function isOwner(sid) { return signedIn() && serverData(sid).ownerId == me(); }
+    function validServer(d) { return textOf(d.name, 2, 100) && optImage(d.iconUrl, 300000) && d.memberIds is list && d.memberIds.size() <= 1000; }
+    function validChannel(d, sid, cid) {
+      return d.id == cid && d.serverId == sid && d.type in ['text', 'voice']
+        && textOf(d.name, 1, 100) && textOf(d.topic, 0, 1024)
+        && d.position is int && d.recipientIds == [] && d.lastMessageAt is int;
+    }
+    function validNewMessage(d, cid, mid) {
+      return d.id == mid && d.channelId == cid && d.authorId == me()
+        && d.kind in ['default', 'system', 'call']
+        && lengthOk(d.content)
+        && d.attachments is list && d.attachments.size() <= 10
+        && d.reactions == []
+        && d.editedAt == null
+        && d.createdAt is int && d.createdAt > nowMs() - 120000 && d.createdAt < nowMs() + 120000;
+    }
+    function validMessageUpdate() {
+      return (resource.data.authorId == me() && onlyChanged(['content', 'editedAt'])
+                && lengthOk(request.resource.data.content) && request.resource.data.editedAt is int)
+        || (onlyChanged(['reactions']) && request.resource.data.reactions is list && request.resource.data.reactions.size() <= 20);
+    }
+
+    match /servers/{sid} {
+      allow read: if signedIn() && me() in resource.data.memberIds;
+      allow create: if signedIn()
+        && request.resource.data.id == sid
+        && request.resource.data.ownerId == me()
+        && request.resource.data.memberIds == [me()]
+        && validServer(request.resource.data);
+      allow delete: if signedIn() && resource.data.ownerId == me();
+      allow update: if signedIn() && (
+        // owner: rename, change icon, kick (never add people directly)
+        (resource.data.ownerId == me()
+          && onlyChanged(['name', 'iconUrl', 'memberIds'])
+          && me() in request.resource.data.memberIds
+          && request.resource.data.memberIds.toSet().difference(resource.data.memberIds.toSet()).size() == 0
+          && validServer(request.resource.data))
+        // anyone but the owner: leave
+        || (resource.data.ownerId != me()
+          && onlyChanged(['memberIds'])
+          && request.resource.data.memberIds.toSet() == resource.data.memberIds.toSet().difference([me()].toSet()))
+        // join yourself, with a valid invite for this server. joinInvite is "<code>:<your uid>",
+        // so you can't ride on the code someone else used before you.
+        || (onlyChanged(['memberIds', 'joinInvite'])
+          && request.resource.data.memberIds.toSet() == resource.data.memberIds.toSet().union([me()].toSet())
+          && request.resource.data.memberIds.size() <= 1000
+          && request.resource.data.joinInvite.split(':').size() == 2
+          && request.resource.data.joinInvite.split(':')[1] == me()
+          && get(/databases/$(database)/documents/invites/$(request.resource.data.joinInvite.split(':')[0])).data.serverId == sid)
+      );
+
+      match /channels/{cid} {
+        allow read: if isMember(sid);
+        // getAfter: channels are created in the same batch as a brand-new server.
+        allow create: if signedIn()
+          && getAfter(/databases/$(database)/documents/servers/$(sid)).data.ownerId == me()
+          && validChannel(request.resource.data, sid, cid);
+        allow update: if signedIn() && (
+          (isOwner(sid) && onlyChanged(['name', 'topic', 'position']) && validChannel(request.resource.data, sid, cid))
+          || (isMember(sid) && onlyChanged(['lastMessageAt']) && request.resource.data.lastMessageAt is int)
+        );
+        allow delete: if isOwner(sid);
+
+        match /messages/{mid} {
+          allow read: if isMember(sid);
+          allow create: if isMember(sid) && validNewMessage(request.resource.data, cid, mid);
+          allow update: if isMember(sid) && validMessageUpdate();
+          allow delete: if signedIn() && (resource.data.authorId == me() || isOwner(sid));
+        }
+      }
+    }
+
+    match /invites/{code} {
+      allow get: if signedIn();
+      allow list: if signedIn() && resource.data.createdBy == me();
+      allow create: if signedIn()
+        && code.size() >= 6 && code.size() <= 32
+        && request.resource.data.keys().hasOnly(['serverId', 'createdBy', 'createdAt'])
+        && request.resource.data.createdBy == me()
+        && isMember(request.resource.data.serverId);
+      allow delete: if signedIn() && resource.data.createdBy == me();
+    }
+
+    // ── direct messages ──────────────────────────────────
+    // DM ids are "dm_<uidA>_<uidB>" so there is only ever one DM per pair.
+    function dmData(cid) { return get(/databases/$(database)/documents/dms/$(cid)).data; }
+    function isRecipient(cid) { return signedIn() && me() in dmData(cid).recipientIds; }
+    function notBlockedBy(other) {
+      return other == me()
+        || !exists(/databases/$(database)/documents/users/$(other)/relationships/$(me()))
+        || get(/databases/$(database)/documents/users/$(other)/relationships/$(me())).data.type != 'blocked';
+    }
+    function validDM(d, cid) {
+      return d.id == cid && d.type == 'dm' && d.serverId == null
+        && d.recipientIds is list && d.recipientIds.size() == 2
+        && me() in d.recipientIds && d.recipientIds[0] != d.recipientIds[1]
+        && (cid == 'dm_' + d.recipientIds[0] + '_' + d.recipientIds[1] || cid == 'dm_' + d.recipientIds[1] + '_' + d.recipientIds[0])
+        && d.lastMessageAt == 0;
+    }
+
+    match /dms/{cid} {
+      allow get: if signedIn() && (resource == null || me() in resource.data.recipientIds);
+      allow list: if signedIn() && me() in resource.data.recipientIds;
+      allow create: if signedIn() && validDM(request.resource.data, cid);
+      allow update: if signedIn() && me() in resource.data.recipientIds
+        && onlyChanged(['lastMessageAt']) && request.resource.data.lastMessageAt is int;
+
+      match /messages/{mid} {
+        allow read: if isRecipient(cid);
+        allow create: if isRecipient(cid)
+          && validNewMessage(request.resource.data, cid, mid)
+          && notBlockedBy(dmData(cid).recipientIds[0])
+          && notBlockedBy(dmData(cid).recipientIds[1]);
+        allow update: if isRecipient(cid) && validMessageUpdate();
+        allow delete: if signedIn() && resource.data.authorId == me();
+      }
+    }
+  }
+}

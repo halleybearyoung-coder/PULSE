@@ -1,0 +1,94 @@
+# Pulse
+
+A chat app: servers with text and voice channels, DMs, friends, voice and video calls with screen share, profiles with usernames and bios, and a premium tier ("Surge"). Everyone signs in with their Google account.
+
+**To publish it on GitHub and use it with friends, follow [SETUP.md](SETUP.md).** It runs on GitHub Pages with Firebase as the backend, so there's no server to host or pay for.
+
+## Three ways to run it
+
+| Mode | When it's used | Accounts |
+|---|---|---|
+| **Firebase** | Whenever Firebase config is present, and always in production builds | Real Google accounts only |
+| **Demo** (mock) | `npm run dev` with no Firebase config | Made-up local accounts plus seeded demo people. Only exists on your computer. |
+| **Your own server** | `VITE_BACKEND=remote` | Whatever your server does ([docs/API.md](docs/API.md)) |
+
+A published build never falls back to the demo. If Firebase isn't configured, it shows setup instructions instead of fake accounts.
+
+## Run it locally
+
+```bash
+npm install
+```
+
+```bash
+npm run dev
+```
+
+Open http://localhost:5173. Without Firebase config this is the demo mode.
+
+**Try it with two people:** open a second tab (a new tab, not "Duplicate tab") and create another account. The two tabs share a database, so you can friend each other, DM, and **call each other with voice/video**. Allow mic and camera when asked.
+
+## What's in it
+
+| | |
+|---|---|
+| **Auth** | Google sign-in (Firebase Auth), then onboarding to pick a unique username |
+| **Servers** | create, join by invite code or `?invite=<code>` link, icons, text and voice channels, owner settings, kick, leave/delete |
+| **Chat** | markdown (bold, italics, code, spoilers, quotes), @mentions with autocomplete, replies, edit/delete, reactions, emoji picker and `:shortcodes:`, file and image uploads (drag & drop, paste), typing indicators, unread and mention badges, infinite scroll |
+| **DMs & friends** | friend requests, accept/ignore, block, online/all/pending lists, "Active now" |
+| **Calls** | voice channels and 1:1 DM calls with ringing, mute, deafen, camera, screen share, speaking indicators, focus view |
+| **Profiles** | display name, username, pronouns, bio, custom status, presence (online/idle/DND/invisible), avatar |
+| **Surge (premium)** | 2 tiers; perks: banner, two-colour profile theme, GIF avatar, 4k-char messages, bigger uploads, 1080p60 screen share, badge |
+
+## Connecting your own server instead (optional)
+
+Skip this if you use Firebase.
+
+1. Implement [docs/API.md](docs/API.md) (REST and a WebSocket gateway).
+2. Create a Google OAuth **Web** client ID. Add `http://localhost:5173` (and your prod URL) to *Authorized JavaScript origins*.
+3. Copy `.env.example` to `.env` and set:
+   ```
+   VITE_BACKEND=remote
+   VITE_API_URL=https://api.yourapp.com
+   VITE_GATEWAY_URL=wss://api.yourapp.com/gateway
+   VITE_GOOGLE_CLIENT_ID=1234.apps.googleusercontent.com
+   VITE_ICE_SERVERS=[{"urls":"stun:stun.l.google.com:19302"},{"urls":"turn:turn.yourapp.com:3478","username":"…","credential":"…"}]
+   ```
+4. Restart `npm run dev`.
+
+Setting `VITE_GOOGLE_CLIENT_ID` in mock mode also works. You get the real Google button, and the mock creates the account from the token. The mock doesn't verify the token; your server must.
+
+## Project layout
+
+```
+src/
+  types.ts                 domain model shared with your server (the schema)
+  config.ts                env vars
+  api/
+    backend.ts             Backend interface: the only thing the UI talks to
+    mock/                  in-browser backend (localStorage + BroadcastChannel)
+    firebase/FirebaseBackend.ts  Firebase backend (Auth + Firestore + Realtime Database)
+    remote/RemoteBackend.ts  REST + WebSocket client for your own server
+  state/
+    store.ts               zustand store + gateway event reducer
+    actions.ts             navigation, sending, loading history, etc.
+  calls/CallManager.ts     WebRTC mesh calls, devices, speaking detection
+  lib/                     markdown, emoji, premium limits, Google, sounds
+  components/              UI
+firebase/                  security rules: these are the "server" when using Firebase
+.github/workflows/deploy.yml  builds and publishes to GitHub Pages on every push
+SETUP.md                   step-by-step: Firebase + GitHub Pages
+docs/API.md                contract for your own server (only for VITE_BACKEND=remote)
+```
+
+## Customising
+
+- **Premium name/prices/perks**: `src/lib/premium.ts` (`PREMIUM_NAME`, `PLANS`, `limitsFor`).
+- **Colours**: CSS variables at the top of `src/styles.css`.
+- **Demo seed data**: `src/api/mock/seed.ts`. Reset it in *Settings → Demo Data*.
+
+## Notes
+
+- Calls are peer-to-peer mesh, which suits rooms of up to ~8 people. For bigger rooms swap `CallManager` for an SFU (LiveKit, mediasoup).
+- Mic and camera need a secure context: `localhost` or HTTPS.
+- The mock stores images as data URLs in localStorage (~5 MB total), so it downscales them. Your server should store originals in object storage.
