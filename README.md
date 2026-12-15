@@ -28,6 +28,14 @@ Open http://localhost:5173. Without Firebase config this is the demo mode.
 
 **Try it with two people:** open a second tab (a new tab, not "Duplicate tab") and create another account. The two tabs share a database, so you can friend each other, DM, and **call each other with voice/video**. Allow mic and camera when asked.
 
+## One-file version
+
+```bash
+npm run build:single
+```
+
+This packs the whole app (HTML, styles and all JavaScript) into one self-contained `single-file/index.html`. Upload that one file anywhere that serves web pages, e.g. a GitHub Pages repo. It includes your Firebase settings from `.env.production` as they were when you built it, so rebuild after changing them. It has to be served from a website for Google sign-in to work; double-clicking the file won't.
+
 ## What's in it
 
 | | |

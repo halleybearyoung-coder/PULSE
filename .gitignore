@@ -6,3 +6,5 @@ dist
 *-debug.log
 .firebase
 .claude/
+single-file/
+PULSE-all-code.md

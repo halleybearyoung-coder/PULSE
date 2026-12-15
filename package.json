@@ -9,6 +9,7 @@
     "emulators": "npx -y firebase-tools@latest emulators:start --project demo-pulse --only auth,firestore,database",
     "deploy:rules": "npx -y firebase-tools@latest deploy --only firestore:rules,database",
     "build": "tsc --noEmit && vite build",
+    "build:single": "tsc --noEmit && SINGLE_FILE=true vite build",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit"
   },
@@ -24,6 +25,7 @@
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",
     "typescript": "^7.0.2",
-    "vite": "^8.4.3"
+    "vite": "^8.4.3",
+    "vite-plugin-singlefile": "^2.3.4"
   }
 }

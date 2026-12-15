@@ -48,7 +48,8 @@ export const config = {
 
 /** Absolute URL of the app root, e.g. https://you.github.io/pulse/ */
 export function appUrl(): string {
-  return `${location.origin}${config.basePath}`;
+  // new URL() also handles the single-file build's relative base ("./").
+  return new URL(config.basePath, location.href).href;
 }
 
 export function inviteUrl(code: string): string {
