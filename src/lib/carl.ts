@@ -7,9 +7,9 @@ export const CARL_USER_ID = 'carl-bot';
  * Gemini models. The "-latest" names always point at Google's current model, so Carl keeps
  * working when Google retires an older version. Override with VITE_CARL_MODEL if needed.
  */
-export const CARL_MODEL = ((import.meta.env.VITE_CARL_MODEL as string | undefined) ?? '').trim() || 'gemini-flash-latest';
-/** Used when the main model is busy or unavailable. */
-export const CARL_FALLBACK_MODEL = 'gemini-flash-lite-latest';
+export const CARL_MODEL = ((import.meta.env.VITE_CARL_MODEL as string | undefined) ?? '').trim() || 'gemini-flash-lite-latest';
+/** Used when the main model is busy, slow or unavailable. */
+export const CARL_FALLBACK_MODEL = 'gemini-flash-latest';
 
 const avatar =
   'data:image/svg+xml,' +

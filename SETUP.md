@@ -129,7 +129,7 @@ Carl answers with Google's Gemini through **Firebase AI Logic**. Google keeps th
 2. Under **Gemini Developer API** (no cost), click **Get started with this API**, then **Enable API**. This also agrees to the Gemini API terms.
 3. Finish the setup. Setup turns on **App Check** for AI Logic, which blocks Carl until the site supports App Check. For now, App Check → APIs → Firebase AI Logic is set to "Unenforced". **Google enforces it for everyone on January 21, 2027**, so App Check (with reCAPTCHA) needs setting up before then.
 
-Carl uses `gemini-flash-latest` (Google's current Flash model) and falls back to `gemini-flash-lite-latest` when it's busy. If Carl says his brain isn't switched on, this step isn't done yet. If he says a model isn't available, set `VITE_CARL_MODEL` in `.env.production` to a current Gemini model name and push.
+Carl uses `gemini-flash-lite-latest` (Google's current fast model) and falls back to `gemini-flash-latest` when it's slow or busy. If Carl says his brain isn't switched on, this step isn't done yet. If he says a model isn't available, set `VITE_CARL_MODEL` in `.env.production` to a current Gemini model name and push.
 
 ## Good to know
 

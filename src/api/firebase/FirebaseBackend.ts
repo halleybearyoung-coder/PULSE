@@ -1656,13 +1656,14 @@ export class FirebaseBackend implements Backend {
     return m;
   }
 
-  /** Ask the main model; if it's busy, retired or erroring, ask the lighter fallback model. */
+  /** Ask the main model; if it's slow, busy, retired or erroring, ask the fallback model. */
   private async askCarl(contents: Content[]) {
     try {
-      return await withTimeout(this.carl(CARL_MODEL).generateContent({ contents }), 45_000, 'Carl took too long to answer.');
+      return await withTimeout(this.carl(CARL_MODEL).generateContent({ contents }), 25_000, 'Carl took too long to answer.');
     } catch (err) {
       const status = aiStatus(err);
-      if (CARL_MODEL === CARL_FALLBACK_MODEL || !(status === 404 || status === 429 || status >= 500)) throw err;
+      const slow = /took too long/.test(aiMessage(err));
+      if (CARL_MODEL === CARL_FALLBACK_MODEL || !(slow || status === 404 || status === 429 || status >= 500)) throw err;
       console.warn('[carl] main model failed, trying the fallback', err);
       return await withTimeout(this.carl(CARL_FALLBACK_MODEL).generateContent({ contents }), 45_000, 'Carl took too long to answer.');
     }
