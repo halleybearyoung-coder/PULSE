@@ -1,6 +1,7 @@
 import { Bot, Compass, Download, ExternalLink, Plus, Sparkles, Ticket } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { CARL_CHANNEL_ID, carlUser } from '../lib/carl';
+import { OVERVIEW_CHANNEL_ID, overviewUser } from '../lib/overviewBot';
 import { PULSE_CHANNEL_ID, pulseUser } from '../lib/pulseBot';
 import { goHome, openModal, sendMessage } from '../state/actions';
 import { useStore } from '../state/store';
@@ -67,6 +68,12 @@ export function DiscoverView() {
                 'Catch me up on #general',
                 'Remind me in 30 minutes to stretch',
               ]}
+            />
+            <BotCard
+              user={overviewUser}
+              channelId={OVERVIEW_CHANNEL_ID}
+              blurb="Ask it anything, or just talk. It searches the web for current information, and it can do things in Pulse for you when you ask."
+              ideas={['What happened in the news today?', 'Help me plan a study schedule for finals', "I'm stressed about a test tomorrow", 'Explain black holes simply']}
             />
             <BotCard
               user={carlUser}
@@ -138,7 +145,7 @@ function ask(channelId: string, text: string) {
 }
 
 function BotCard({ user, channelId, blurb, ideas }: { user: User; channelId: string; blurb: string; ideas: string[] }) {
-  const busy = useStore((s) => s.pulseBusy && channelId === PULSE_CHANNEL_ID);
+  const busy = useStore((s) => !!s.botBusy && s.botBusy === channelId);
   return (
     <div className="bot-card">
       <div className="bot-card-head">

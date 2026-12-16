@@ -126,6 +126,14 @@ export interface Message {
   reactions: Reaction[];
   /** Client-generated id echoed back so optimistic messages can be matched. */
   nonce?: string;
+  /** A bot reply that used Google Search: its sources and Google's search suggestions. */
+  search?: SearchInfo;
+}
+
+export interface SearchInfo {
+  sources: { title: string; uri: string }[];
+  /** Google Search Suggestions (HTML from Google). Must be shown with grounded answers. */
+  html?: string;
 }
 
 export type RelationshipType = 'friend' | 'incoming' | 'outgoing' | 'blocked';

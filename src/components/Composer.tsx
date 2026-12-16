@@ -4,8 +4,8 @@ import { backend } from '../api/backend';
 import { COMMANDS, commandFits, type CommandInfo } from '../lib/commands';
 import { replaceShortcodes } from '../lib/emoji';
 import { renderMarkdown } from '../lib/markdown';
-import { isBotChannel, PULSE_CHANNEL_ID } from '../lib/pulseBot';
-import { decidePulse } from '../state/pulse';
+import { isBotChannel } from '../lib/pulseBot';
+import { decideApproval } from '../state/pulse';
 import { cls, formatBytes } from '../lib/format';
 import { limitsFor, PREMIUM_NAME } from '../lib/premium';
 import { notifyTyping, openModal, sendMessage, setReplyingTo } from '../state/actions';
@@ -37,7 +37,7 @@ export function Composer({ channelId }: { channelId: ID }) {
   const [emoji, setEmoji] = useState<{ x: number; y: number } | null>(null);
   const [mentionIdx, setMentionIdx] = useState(0);
   const [slashIdx, setSlashIdx] = useState(0);
-  const approval = useStore((s) => (channelId === PULSE_CHANNEL_ID ? s.pulseApproval : null));
+  const approval = useStore((s) => (s.botApproval?.channelId === channelId ? s.botApproval : null));
   const [caret, setCaret] = useState(0);
   const ta = useRef<HTMLTextAreaElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -241,9 +241,9 @@ export function Composer({ channelId }: { channelId: ID }) {
     const md = { usersByName: new Map<string, User>() };
     return (
       <div className="composer-wrap">
-        <div className="pulse-approval" role="alertdialog" aria-label="PULSE wants your approval">
+        <div className="pulse-approval" role="alertdialog" aria-label={`${approval.botName} wants your approval`}>
           <div className="pa-head">
-            <ShieldCheck size={16} /> PULSE wants to do this. Nothing happens unless you approve.
+            <ShieldCheck size={16} /> {approval.botName} wants to do this. Nothing happens unless you approve.
           </div>
           <div className="pa-title">{renderMarkdown(approval.title, md)}</div>
           {approval.details.map((d, i) => (
@@ -252,10 +252,10 @@ export function Composer({ channelId }: { channelId: ID }) {
             </div>
           ))}
           <div className="pa-actions">
-            <button className="btn ghost" onClick={() => decidePulse(false)}>
+            <button className="btn ghost" onClick={() => decideApproval(false)}>
               Deny
             </button>
-            <button className="btn primary" onClick={() => decidePulse(true)}>
+            <button className="btn primary" onClick={() => decideApproval(true)}>
               Approve
             </button>
           </div>

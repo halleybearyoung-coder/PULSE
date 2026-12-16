@@ -1,5 +1,6 @@
 import { backend } from '../api/backend';
 import { CARL_CHANNEL_ID } from '../lib/carl';
+import { OVERVIEW_CHANNEL_ID } from '../lib/overviewBot';
 import { COMMANDS, parseCommand } from '../lib/commands';
 import { formatEvent, formatPoll } from '../lib/polls';
 import { isBotChannel, PULSE_CHANNEL_ID, PULSE_USER_ID } from '../lib/pulseBot';
@@ -28,7 +29,7 @@ export async function runCommand(channelId: ID, text: string): Promise<boolean> 
       const lines = COMMANDS.map((c) => `**${c.usage}**: ${c.description}${c.where === 'server' ? ' *(server owners, in a server)*' : ''}`);
       note(
         channelId,
-        ['**Commands**', ...lines, '', '**Bots** (in your direct messages):', '**PULSE** does things for you, like making a server and inviting friends. It asks before every step.', '**CARL BOT** answers questions about Pulse.'].join(
+        ['**Commands**', ...lines, '', '**Bots** (in your direct messages):', '**PULSE** does things for you, like making a server and inviting friends. It asks before every step.', '**CARL BOT** answers questions about Pulse.', '**Overview** answers questions about anything, searches the web, and can do things for you when you ask.'].join(
           '\n',
         ),
       );
@@ -53,8 +54,9 @@ export async function runCommand(channelId: ID, text: string): Promise<boolean> 
       return true;
     }
     case 'pulse':
-    case 'carl': {
-      const target = info.name === 'pulse' ? PULSE_CHANNEL_ID : CARL_CHANNEL_ID;
+    case 'carl':
+    case 'overview': {
+      const target = info.name === 'pulse' ? PULSE_CHANNEL_ID : info.name === 'overview' ? OVERVIEW_CHANNEL_ID : CARL_CHANNEL_ID;
       goHome(target);
       if (cmd.rest) void sendMessage(target, cmd.rest);
       return true;

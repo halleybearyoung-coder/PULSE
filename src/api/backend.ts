@@ -13,6 +13,7 @@ import type {
   PremiumPlan,
   PremiumTier,
   ProfilePatch,
+  SearchInfo,
   Server,
   User,
   VoiceStateInput,
@@ -55,8 +56,8 @@ export interface Backend {
   readonly dev?: DevTools;
   /** Gemini with tools (function calling), for the PULSE bot. Firebase only. */
   readonly ai?: AiTools;
-  /** Post a bot's reply in that bot's private chat with you (PULSE). */
-  postBotMessage?(channelId: ID, content: string): Promise<void>;
+  /** Post a bot's reply in that bot's private chat with you (PULSE, Overview). */
+  postBotMessage?(channelId: ID, content: string, extra?: { search?: SearchInfo }): Promise<void>;
   signOut(): Promise<void>;
 
   // ── Realtime ──────────────────────────────────────────
@@ -139,6 +140,8 @@ export interface AiTools {
     text: string;
     calls: { name: string; args: Record<string, unknown> }[];
   }>;
+  /** Answer a question with Google Search (Overview's search_web). */
+  search(query: string): Promise<{ text: string } & SearchInfo>;
 }
 
 export interface DevTools {

@@ -1,14 +1,15 @@
-import { ArrowRight, BarChart3, CalendarDays, Clock, CornerUpLeft, Download, EyeOff, FileText, Gem, MapPin, Pencil, PhoneCall, Reply, SmilePlus, Trash2 } from 'lucide-react';
-import { memo, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { ArrowRight, BarChart3, CalendarDays, Clock, CornerUpLeft, Download, EyeOff, FileText, Gem, Globe, MapPin, Pencil, PhoneCall, Reply, SmilePlus, Trash2 } from 'lucide-react';
+import { memo, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { backend } from '../api/backend';
 import { isJumbo, replaceShortcodes } from '../lib/emoji';
 import { cls, formatBytes, formatStamp, formatTime } from '../lib/format';
 import { renderMarkdown, type MdContext } from '../lib/markdown';
 import { cardEmoji, parseEvent, parsePoll, RSVP, type Poll, type PulseEvent } from '../lib/polls';
 import { PREMIUM_NAME } from '../lib/premium';
+import { sanitizeSuggestions } from '../lib/searchHtml';
 import { confirmAction, discardFailed, openModal, run, setReplyingTo, showProfile, toggleReaction, vote } from '../state/actions';
 import { mentionsMe, useStore, type UIMessage } from '../state/store';
-import type { Attachment, User } from '../types';
+import type { Attachment, SearchInfo, User } from '../types';
 import { EmojiPicker } from './EmojiPicker';
 import { Avatar, VerifiedMark } from './ui';
 
@@ -171,6 +172,7 @@ export const MessageItem = memo(function MessageItem({
               </div>
             )
           )}
+          {m.search && <SearchSources search={m.search} />}
           {m.attachments.length > 0 && (
             <div className="attachments">
               {m.attachments.map((a) => (
@@ -261,6 +263,38 @@ export const MessageItem = memo(function MessageItem({
     </div>
   );
 });
+
+/** Under a bot reply that used Google Search: its sources, and Google's search suggestions. */
+function SearchSources({ search }: { search: SearchInfo }) {
+  return (
+    <div className="search-info">
+      {search.sources.length > 0 && (
+        <div className="search-sources">
+          <span className="search-label">
+            <Globe size={13} /> Sources
+          </span>
+          {search.sources.map((s, i) => (
+            <a key={s.uri} className="source-chip" href={s.uri} target="_blank" rel="noopener noreferrer" title={s.title}>
+              <b>{i + 1}</b> {s.title}
+            </a>
+          ))}
+        </div>
+      )}
+      {search.html && <SearchSuggestions html={search.html} />}
+    </div>
+  );
+}
+
+function SearchSuggestions({ html }: { html: string }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const host = ref.current;
+    if (!host) return;
+    const root = host.shadowRoot ?? host.attachShadow({ mode: 'open' });
+    root.innerHTML = sanitizeSuggestions(html);
+  }, [html]);
+  return <div ref={ref} className="search-suggestions" />;
+}
 
 /** A poll or event, with buttons to vote / RSVP (one choice each). */
 function VoteCard({ card, message: m, md, disabled }: { card: Poll | PulseEvent; message: UIMessage; md: MdContext; disabled: boolean }) {

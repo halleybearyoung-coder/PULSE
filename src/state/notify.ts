@@ -1,6 +1,6 @@
 /** Decides which live events become desktop notifications (and pings), and keeps the tab title's unread count. */
 import { getNotifyPrefs, preview, showNotification, type ShowOptions } from '../lib/notifications';
-import { PULSE_CHANNEL_ID, pulseUser } from '../lib/pulseBot';
+import { BOT_CHANNELS, pulseUser } from '../lib/pulseBot';
 import { ping } from '../lib/sounds';
 import type { GatewayEvent, Relationship } from '../types';
 import { goHome, selectChannel } from './actions';
@@ -85,10 +85,11 @@ export function notifyForEvent(e: GatewayEvent, before?: Relationship) {
   }
 }
 
-/** PULSE is waiting on an Approve / Deny card. */
-export function notifyPulseApproval(title: string) {
-  if (!allowed() || !getNotifyPrefs().pulse || looking(PULSE_CHANNEL_ID)) return;
-  alert({ title: 'PULSE needs your approval', body: preview(title), icon: pulseUser.avatarUrl, tag: 'pulse-approval', channelId: PULSE_CHANNEL_ID, onClick: () => selectChannel(PULSE_CHANNEL_ID) });
+/** PULSE or Overview is waiting on an Approve / Deny card. */
+export function notifyBotApproval(channelId: string, botName: string, title: string) {
+  if (!allowed() || !getNotifyPrefs().pulse || looking(channelId)) return;
+  const bot = get().users[BOT_CHANNELS[channelId] ?? ''];
+  alert({ title: `${botName} needs your approval`, body: preview(title), icon: bot?.avatarUrl ?? pulseUser.avatarUrl, tag: 'bot-approval', channelId, onClick: () => selectChannel(channelId) });
 }
 
 /** "(3) Pulse" in the browser tab (and a number on the installed app's icon) while you have unread DMs or @mentions. */

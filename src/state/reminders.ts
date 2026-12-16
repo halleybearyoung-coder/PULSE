@@ -4,7 +4,7 @@
  * time you open it.
  */
 import { getNotifyPrefs, showNotification } from '../lib/notifications';
-import { PULSE_CHANNEL_ID, PULSE_USER_ID, pulseUser } from '../lib/pulseBot';
+import { BOT_CHANNELS, PULSE_CHANNEL_ID, pulseUser } from '../lib/pulseBot';
 import { ping } from '../lib/sounds';
 import { selectChannel } from './actions';
 import { get, localMessage } from './store';
@@ -13,6 +13,8 @@ export interface Reminder {
   id: string;
   at: number;
   text: string;
+  /** The bot chat it goes off in (PULSE's unless Overview set it). */
+  channel?: string;
 }
 
 const key = () => `pulse.reminders.${get().me?.id ?? 'none'}`;
@@ -34,10 +36,10 @@ function save(list: Reminder[]) {
   }
 }
 
-export function addReminder(text: string, at: number): Reminder {
+export function addReminder(text: string, at: number, channel = PULSE_CHANNEL_ID): Reminder {
   const list = listReminders();
   if (list.length >= 50) throw new Error('You have 50 reminders already. Cancel some first.');
-  const r = { id: crypto.randomUUID().slice(0, 8), at, text };
+  const r = { id: crypto.randomUUID().slice(0, 8), at, text, channel };
   save([...list, r]);
   return r;
 }
@@ -58,11 +60,13 @@ function check() {
   save(list.filter((r) => r.at > now));
   for (const r of due) {
     const late = now - r.at > 2 * 60_000;
-    localMessage(PULSE_CHANNEL_ID, PULSE_USER_ID, `⏰ **Reminder:** ${r.text}${late ? `\n*(This was due ${new Date(r.at).toLocaleString()}, while Pulse was closed.)*` : ''}`);
+    const channel = r.channel && BOT_CHANNELS[r.channel] ? r.channel : PULSE_CHANNEL_ID;
+    const bot = get().users[BOT_CHANNELS[channel]] ?? pulseUser;
+    localMessage(channel, bot.id, `**Reminder:** ${r.text}${late ? `\n*(This was due ${new Date(r.at).toLocaleString()}, while Pulse was closed.)*` : ''}`);
     const p = getNotifyPrefs();
     if (p.enabled && p.pulse) {
       if (p.sound) ping();
-      showNotification({ title: '⏰ Reminder from PULSE', body: r.text, icon: pulseUser.avatarUrl, tag: `reminder-${r.id}`, channelId: PULSE_CHANNEL_ID, onClick: () => selectChannel(PULSE_CHANNEL_ID) });
+      showNotification({ title: `Reminder from ${bot.displayName}`, body: r.text, icon: bot.avatarUrl, tag: `reminder-${r.id}`, channelId: channel, onClick: () => selectChannel(channel) });
     }
   }
 }

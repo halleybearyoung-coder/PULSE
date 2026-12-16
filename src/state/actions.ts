@@ -5,12 +5,11 @@ import { newId } from '../lib/id';
 import { ringer } from '../lib/sounds';
 import { CARL_CHANNEL_ID, CARL_USER_ID, devCodeDigits } from '../lib/carl';
 import type { Attachment, ID, Message } from '../types';
-import { PULSE_CHANNEL_ID } from '../lib/pulseBot';
 import { runCommand } from './commands';
 import { listenForNotificationClicks } from '../lib/notifications';
 import { notifyForEvent, startTitleBadge } from './notify';
 import { startReminders } from './reminders';
-import { runPulse } from './pulse';
+import { isAgentChannel, runAgent } from './pulse';
 import { applyEvent, get, localMessage, persistUiPrefs, resetStore, set, sortedServerChannels, toast, useStore, type Modal } from './store';
 
 let disconnect: (() => void) | null = null;
@@ -260,7 +259,7 @@ async function tryDevCode(content: string): Promise<boolean> {
   }
   if (!ok) return false;
   localMessage(CARL_CHANNEL_ID, s.me.id, '•'.repeat(digits.length));
-  localMessage(CARL_CHANNEL_ID, CARL_USER_ID, '✅ **Developer mode unlocked.** Opening the developer panel…');
+  localMessage(CARL_CHANNEL_ID, CARL_USER_ID, '**Developer mode unlocked.** Opening the developer panel…');
   setTimeout(() => openModal({ kind: 'settings', tab: 'developer' }), 900);
   return true;
 }
@@ -270,8 +269,8 @@ export async function sendMessage(channelId: ID, content: string, attachments: A
   if (!s.me) return;
   if (attachments.length === 0 && content.trim().startsWith('/') && (await runCommand(channelId, content))) return;
   if (channelId === CARL_CHANNEL_ID && attachments.length === 0 && (await tryDevCode(content))) return;
-  if (channelId === PULSE_CHANNEL_ID && s.pulseBusy) {
-    toast('PULSE is still working on your last request.');
+  if (isAgentChannel(channelId) && s.botBusy) {
+    toast(`${s.botBusy === channelId ? 'It' : 'Another bot'} is still working on your last request.`);
     return;
   }
   const nonce = newId();
@@ -300,7 +299,7 @@ export async function sendMessage(channelId: ID, content: string, attachments: A
     const now = get();
     const list = now.messages[channelId] ?? [];
     set({ messages: { ...now.messages, [channelId]: list.map((m) => (m.nonce === nonce || m.id === msg.id ? msg : m)).filter((m, i, arr) => arr.findIndex((x) => x.id === m.id) === i) } });
-    if (channelId === PULSE_CHANNEL_ID) void runPulse();
+    if (isAgentChannel(channelId)) void runAgent(channelId);
   } catch (err) {
     const now = get();
     set({ messages: { ...now.messages, [channelId]: (now.messages[channelId] ?? []).map((m) => (m.nonce === nonce ? { ...m, pending: false, failed: true } : m)) } });

@@ -17,7 +17,8 @@ export const COMMANDS: CommandInfo[] = [
   { name: 'ban', usage: '/ban @username', description: "Remove someone and stop them rejoining, even with an invite", where: 'server' },
   { name: 'unban', usage: '/unban @username', description: 'Let a banned person rejoin', where: 'server' },
   { name: 'pulse', usage: '/pulse what you want done', description: 'Ask PULSE to do something for you', where: 'anywhere' },
-  { name: 'carl', usage: '/carl your question', description: 'Ask CARL BOT for help', where: 'anywhere' },
+  { name: 'carl', usage: '/carl your question', description: 'Ask CARL BOT for help with Pulse', where: 'anywhere' },
+  { name: 'overview', usage: '/overview anything', description: 'Ask Overview anything (it can search the web)', where: 'anywhere' },
 ];
 
 /** "/kick @sam rude" → { name: 'kick', rest: '@sam rude' }. Null if it isn't a command. */

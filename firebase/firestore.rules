@@ -102,6 +102,22 @@ service cloud.firestore {
           && request.resource.data.content is string && request.resource.data.content.size() <= 8000;
       }
 
+      // Overview: like PULSE, plus the web search sources and suggestions shown under a reply.
+      match /overview/{mid} {
+        allow read, delete: if signedIn() && me() == uid;
+        allow create: if signedIn() && me() == uid && request.resource.data.id == mid && request.resource.data.channelId == 'overview'
+          && request.resource.data.authorId in [uid, 'overview-bot'] && request.resource.data.kind == 'default'
+          && request.resource.data.content is string && request.resource.data.content.size() <= 8000
+          && request.resource.data.attachments is list && request.resource.data.attachments.size() <= 10
+          && request.resource.data.createdAt is int
+          && (!('search' in request.resource.data) || (request.resource.data.authorId == 'overview-bot'
+            && request.resource.data.search is map && request.resource.data.search.keys().hasOnly(['sources', 'html'])
+            && request.resource.data.search.sources is list && request.resource.data.search.sources.size() <= 8
+            && (!('html' in request.resource.data.search) || (request.resource.data.search.html is string && request.resource.data.search.html.size() <= 20000))));
+        allow update: if signedIn() && me() == uid && onlyChanged(['content', 'editedAt', 'reactions'])
+          && request.resource.data.content is string && request.resource.data.content.size() <= 8000;
+      }
+
       match /carl/{mid} {
         allow read, delete: if signedIn() && me() == uid;
         allow create: if signedIn() && me() == uid

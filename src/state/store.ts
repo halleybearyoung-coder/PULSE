@@ -64,13 +64,15 @@ export interface State {
   incomingCall: { channelId: ID; callerId: ID } | null;
   showMembers: boolean;
   replyingTo: Record<ID, ID | null>;
-  /** PULSE is waiting for you to approve or deny this step. */
-  pulseApproval: PulseApproval | null;
-  /** PULSE is working on a request. */
-  pulseBusy: boolean;
+  /** A bot (PULSE or Overview) is waiting for you to approve or deny this step. */
+  botApproval: BotApproval | null;
+  /** The chat of the bot that's working on a request (one at a time). */
+  botBusy: ID | null;
 }
 
-export interface PulseApproval {
+export interface BotApproval {
+  channelId: ID;
+  botName: string;
   title: string;
   details: string[];
 }
@@ -100,8 +102,8 @@ const initial: State = {
   incomingCall: null,
   showMembers: localStorage.getItem('pulse.showMembers') !== '0',
   replyingTo: {},
-  pulseApproval: null,
-  pulseBusy: false,
+  botApproval: null,
+  botBusy: null,
 };
 
 export const useStore = create<State>(() => initial);

@@ -80,6 +80,8 @@ import { config } from '../../config';
 import { accessCode, colorFor, inviteCode, newId } from '../../lib/id';
 import { CARL_CHANNEL_ID, CARL_FALLBACK_MODEL, CARL_MODEL, CARL_SYSTEM_PROMPT, CARL_USER_ID, carlUser } from '../../lib/carl';
 import { BOT_CHANNELS, isBotChannel, PULSE_USER_ID, pulseUser } from '../../lib/pulseBot';
+import { OVERVIEW_USER_ID, overviewUser } from '../../lib/overviewBot';
+import { botText } from '../../lib/botStyle';
 import { compressImage, imageSize } from '../../lib/image';
 import { parseInviteCode } from '../../lib/invite';
 import { limitsFor, PLANS, PREMIUM_NAME, validateUsername } from '../../lib/premium';
@@ -100,6 +102,7 @@ import type {
   Presence,
   ProfilePatch,
   Relationship,
+  SearchInfo,
   Server,
   StatusSetting,
   User,
@@ -187,6 +190,15 @@ function normMessage(id: ID, d: DocumentData, channelId: ID): Message {
     attachments: Array.isArray(d.attachments) ? d.attachments : [],
     reactions: Array.isArray(d.reactions) ? d.reactions : [],
     nonce: typeof d.nonce === 'string' ? d.nonce : undefined,
+    ...(d.search && Array.isArray(d.search.sources) && {
+      search: {
+        sources: (d.search.sources as { title?: unknown; uri?: unknown }[])
+          .filter((x) => typeof x?.uri === 'string' && /^https:\/\//.test(x.uri))
+          .slice(0, 8)
+          .map((x) => ({ title: text(x.title) || 'Source', uri: x.uri as string })),
+        html: typeof d.search.html === 'string' ? d.search.html : undefined,
+      },
+    }),
   };
 }
 
@@ -254,7 +266,7 @@ function aiMessage(err: unknown): string {
 function carlTrouble(err: unknown): string {
   const status = aiStatus(err);
   const text = aiMessage(err);
-  if (status === 429 || /RESOURCE_EXHAUSTED|quota/i.test(text)) return "I'm getting a lot of questions right now. Try me again in a minute! 🤖";
+  if (status === 429 || /RESOURCE_EXHAUSTED|quota/i.test(text)) return "I'm getting a lot of questions right now. Try me again in a minute.";
   if (status === 401 && /App Check/i.test(text))
     return "Firebase App Check is blocking me. The app's developer needs to set up App Check (or switch its enforcement off for AI Logic).";
   if (status === 403 || /SERVICE_DISABLED|has not been used|api-not-enabled/i.test(text))
@@ -410,6 +422,7 @@ export class FirebaseBackend implements Backend {
   private async userById(id: ID): Promise<User | null> {
     if (id === CARL_USER_ID) return carlUser;
     if (id === PULSE_USER_ID) return pulseUser;
+    if (id === OVERVIEW_USER_ID) return overviewUser;
     let d = this.userDocs.get(id);
     if (!d) {
       const snap = await getDoc(doc(this.fs, 'users', id)).catch(() => null);
@@ -765,7 +778,7 @@ export class FirebaseBackend implements Backend {
       t: 'READY',
       d: {
         me: this.me(),
-        users: [...[...this.userDocs.values()].map((d) => this.pub(d)), carlUser, pulseUser],
+        users: [...[...this.userDocs.values()].map((d) => this.pub(d)), carlUser, pulseUser, overviewUser],
         servers: [...this.servers.values()],
         channels: [...this.channels.values()],
         relationships: [...this.rels.values()],
@@ -1651,11 +1664,12 @@ export class FirebaseBackend implements Backend {
 
   private carlModels = new Map<string, GenerativeModel>();
 
-  /** Everyone gets a private DM with each bot (Carl and PULSE). */
+  /** Everyone gets a private DM with each bot (Carl, PULSE and Overview). */
   private async addBotChats(uid: ID) {
+    const bots = Object.entries(BOT_CHANNELS);
     await Promise.all(
-      Object.entries(BOT_CHANNELS).map(async ([channelId, botId], i) => {
-        let last = 2 - i; // Carl, then PULSE, until you talk to them
+      bots.map(async ([channelId, botId], i) => {
+        let last = bots.length - i; // in that order until you talk to them
         try {
           const snap = await getDocs(query(collection(this.fs, 'users', uid, channelId), orderBy('createdAt', 'desc'), limit(1)));
           if (!snap.empty) last = num(snap.docs[0].data().createdAt) || last;
@@ -1667,10 +1681,11 @@ export class FirebaseBackend implements Backend {
     );
   }
 
-  async postBotMessage(channelId: ID, content: string) {
+  async postBotMessage(channelId: ID, content: string, extra: { search?: SearchInfo } = {}) {
     const botId = BOT_CHANNELS[channelId];
     if (!botId) throw new ApiError('Not a bot chat');
-    await this.postMessage(this.ch(channelId), content.slice(0, 7800), 'default', {}, botId);
+    const search = extra.search && (extra.search.sources.length || extra.search.html) ? { search: { sources: extra.search.sources.slice(0, 5), ...(extra.search.html && { html: extra.search.html.slice(0, 20_000) }) } } : {};
+    await this.postMessage(this.ch(channelId), content.slice(0, 7800), 'default', search, botId);
   }
 
   readonly ai: AiTools = {
@@ -1699,6 +1714,41 @@ export class FirebaseBackend implements Backend {
         console.warn('[pulse]', err);
         if (err instanceof ApiError && err.status !== 0) throw err;
         throw new ApiError(carlTrouble(err));
+      }
+    },
+
+    search: async (query) => {
+      // Grounding with Google Search. It can't be mixed with function calling in one request,
+      // so Overview calls this as a tool and gets the answer back.
+      const make = (model: string) =>
+        getGenerativeModel(getAI(this.app, { backend: new GoogleAIBackend() }), {
+          model,
+          tools: [{ googleSearch: {} }],
+          systemInstruction: `Answer using Google Search. Be accurate and concise (under 200 words) and give dates for anything time-sensitive. Today is ${new Date().toDateString()}.`,
+          generationConfig: { maxOutputTokens: 900, temperature: 0.2 },
+        });
+      try {
+        const res = await this.askGemini(make, [{ role: 'user', parts: [{ text: query.slice(0, 500) }] }]);
+        const r = res.response;
+        const meta = r.candidates?.[0]?.groundingMetadata;
+        let text = '';
+        try {
+          text = r.text().trim();
+        } catch {
+          /* blocked */
+        }
+        const seen = new Set<string>();
+        const sources = (meta?.groundingChunks ?? [])
+          .map((c) => c.web)
+          .filter((w): w is { uri: string; title?: string } => !!w?.uri && /^https:\/\//.test(w.uri))
+          .filter((w) => !seen.has(w.uri) && !!seen.add(w.uri))
+          .map((w) => ({ title: (w.title || new URL(w.uri).hostname).slice(0, 120), uri: w.uri }));
+        return { text: text || 'The search found nothing useful.', sources, html: meta?.searchEntryPoint?.renderedContent };
+      } catch (err) {
+        console.warn('[pulse] search', err);
+        if (err instanceof ApiError && err.status !== 0) throw err;
+        // Keep the status: 429 here usually means Google Search isn't on the project's plan.
+        throw new ApiError(carlTrouble(err), aiStatus(err));
       }
     },
   };
@@ -1754,7 +1804,8 @@ export class FirebaseBackend implements Backend {
       while (contents[0]?.role === 'model') contents.shift(); // Gemini wants the user to speak first
       if (!contents.length) return;
       const res = await this.askCarl(contents);
-      const text = res.response.text().trim() || "Hmm, I'm not sure what to say to that.";
+      const asked = contents[contents.length - 1].parts.map((p) => ('text' in p ? p.text : '')).join(' ');
+      const text = botText(res.response.text(), asked) || "Hmm, I'm not sure what to say to that.";
       await this.postMessage(ch, text.slice(0, 7800), 'default', {}, CARL_USER_ID);
     } catch (err) {
       console.warn('[carl]', err);

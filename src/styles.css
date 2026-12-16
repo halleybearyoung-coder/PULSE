@@ -1804,3 +1804,12 @@ select.input { cursor: pointer; }
 
 .auth-download { margin-top: 14px; display: inline-flex; align-items: center; gap: 8px; padding: 8px 16px; border-radius: 18px; background: var(--accent-soft); color: #fff; font-size: 14px; font-weight: 600; text-decoration: none; }
 .auth-download:hover:not(:disabled) { background: rgba(255, 77, 109, 0.26); }
+
+/* Web search sources under Overview's replies */
+.search-info { margin-top: 8px; display: flex; flex-direction: column; gap: 8px; max-width: 640px; }
+.search-sources { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.search-label { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 700; color: var(--text-3); text-transform: uppercase; letter-spacing: 0.04em; margin-right: 2px; }
+.source-chip { display: inline-flex; align-items: center; gap: 6px; max-width: 220px; padding: 4px 10px; border-radius: 14px; background: var(--bg-elev); border: 1px solid var(--line); color: var(--text-2); font-size: 12.5px; text-decoration: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.source-chip b { color: var(--link); font-weight: 700; }
+.source-chip:hover { color: var(--text); border-color: rgba(255, 255, 255, 0.18); }
+.search-suggestions { max-width: 100%; overflow-x: auto; }
