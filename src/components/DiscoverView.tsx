@@ -1,16 +1,14 @@
-import { Bot, Check, Compass, Copy, Download, ExternalLink, Laptop, MonitorSmartphone, Plus, Share, Smartphone, Sparkles, SquarePlus, Ticket } from 'lucide-react';
-import { useState, type ReactNode } from 'react';
-import { appUrl } from '../config';
+import { Bot, Compass, Download, ExternalLink, Plus, Sparkles, Ticket } from 'lucide-react';
+import type { ReactNode } from 'react';
 import { CARL_CHANNEL_ID, carlUser } from '../lib/carl';
-import { installApp, platform, useInstallState } from '../lib/install';
-import { cls } from '../lib/format';
 import { PULSE_CHANNEL_ID, pulseUser } from '../lib/pulseBot';
 import { goHome, openModal, sendMessage } from '../state/actions';
-import { toast, useStore } from '../state/store';
+import { useStore } from '../state/store';
 import type { User } from '../types';
+import { AppCard, ASTEROID_URL } from './GetApp';
 import { Avatar, MobileBack } from './ui';
 
-export const ASTEROID_URL = 'https://asteroid.works';
+export { ASTEROID_URL };
 
 const SECTIONS = [
   { id: 'app', label: 'Get the app', icon: <Download size={18} /> },
@@ -176,121 +174,5 @@ function Cmd({ name, example, children }: { name: string; example: string; child
         </div>
       </div>
     </div>
-  );
-}
-
-// ── the app ───────────────────────────────────────────
-
-function AppCard() {
-  const state = useInstallState();
-  return (
-    <section id="discover-app" className="app-card">
-      <img className="app-card-icon" src={`${import.meta.env.BASE_URL}icons/icon-192.png`} alt="" width={96} height={96} />
-      <div className="app-card-body">
-        <h2>Get the Pulse app</h2>
-        <p>Pulse in its own window with its own icon, on your computer or phone. It opens straight to your chats and keeps your notifications coming.</p>
-        <InstallAction state={state} />
-        <div className="app-platforms">
-          <span>
-            <Laptop size={14} /> Windows, Mac, Linux, Chromebook
-          </span>
-          <span>
-            <Smartphone size={14} /> Android, iPhone, iPad
-          </span>
-        </div>
-      </div>
-    </section>
-  );
-}
-
-function InstallAction({ state }: { state: ReturnType<typeof useInstallState> }) {
-  const [busy, setBusy] = useState(false);
-  switch (state) {
-    case 'app':
-      return (
-        <div className="install-done">
-          <Check size={18} /> You're using the Pulse app.
-        </div>
-      );
-    case 'installed':
-      return (
-        <div className="install-done">
-          <Check size={18} /> Installed! Open Pulse from your apps{platform.isAndroid ? ' or Home Screen' : ''}.
-        </div>
-      );
-    case 'prompt':
-      return (
-        <button
-          className={cls('btn primary install-btn', busy && 'busy')}
-          disabled={busy}
-          onClick={async () => {
-            setBusy(true);
-            try {
-              if (await installApp()) toast('Pulse is installed! 🎉', 'success');
-            } finally {
-              setBusy(false);
-            }
-          }}
-        >
-          <Download size={18} /> Download Pulse
-        </button>
-      );
-    case 'ios':
-      return (
-        <ol className="install-steps">
-          <li>
-            Tap the <b>Share</b> button <Share size={15} className="inline-icon" /> in {/CriOS/.test(navigator.userAgent) ? "Chrome's address bar" : "Safari's toolbar"}.
-          </li>
-          <li>
-            Scroll down and tap <b>Add to Home Screen</b> <SquarePlus size={15} className="inline-icon" />.
-          </li>
-          <li>
-            Tap <b>Add</b>. Pulse shows up on your Home Screen like any other app.
-          </li>
-        </ol>
-      );
-    case 'mac-safari':
-      return (
-        <ol className="install-steps">
-          <li>
-            In the menu bar, choose <b>File → Add to Dock</b> (macOS Sonoma or newer).
-          </li>
-          <li>Pulse opens in its own window from the Dock and Launchpad.</li>
-        </ol>
-      );
-    case 'firefox':
-      return (
-        <div className="install-note">
-          <p>Firefox can't install apps on computers. Open this page in Chrome or Edge and press Download there.</p>
-          <CopyLink />
-        </div>
-      );
-    default:
-      return (
-        <div className="install-note">
-          <p>
-            <MonitorSmartphone size={15} className="inline-icon" /> Open your browser's menu (<b>⋮</b> or <b>…</b>) and choose <b>Install Pulse</b>,{' '}
-            <b>Install app</b> or <b>Add to Home screen</b>. If Pulse is already installed, open it from your apps.
-          </p>
-          <CopyLink />
-        </div>
-      );
-  }
-}
-
-function CopyLink() {
-  const [copied, setCopied] = useState(false);
-  return (
-    <button
-      className="btn secondary small"
-      onClick={() => {
-        void navigator.clipboard?.writeText(appUrl()).then(() => {
-          setCopied(true);
-          setTimeout(() => setCopied(false), 1500);
-        });
-      }}
-    >
-      {copied ? <Check size={14} /> : <Copy size={14} />} {copied ? 'Copied' : 'Copy the link to Pulse'}
-    </button>
   );
 }

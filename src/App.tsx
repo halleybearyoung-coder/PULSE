@@ -6,6 +6,7 @@ import { ChoosePassword, Login, Onboarding, Splash } from './components/auth/Aut
 import { VoiceRoom } from './components/CallStage';
 import { ChatView, EmptyMain } from './components/ChatView';
 import { DiscoverSidebar, DiscoverView } from './components/DiscoverView';
+import { DownloadPage, isDownloadPage } from './components/GetApp';
 import { FriendsView } from './components/FriendsView';
 import { IncomingCall } from './components/IncomingCall';
 import { ModalHost } from './components/modals/Modals';
@@ -18,6 +19,8 @@ import { boot, openChannelWhenReady, openModal, run, selectServer } from './stat
 import { toast, useStore } from './state/store';
 
 let booted = false;
+/** …/download/ shows the public download page, signed in or not. */
+const downloadPage = isDownloadPage();
 
 export default function App() {
   const auth = useStore((s) => s.auth);
@@ -30,7 +33,8 @@ export default function App() {
   }, []);
 
   let screen;
-  if (auth === 'loading' || auth === 'connecting' || (auth === 'ready' && !me)) screen = <Splash />;
+  if (downloadPage) screen = <DownloadPage />;
+  else if (auth === 'loading' || auth === 'connecting' || (auth === 'ready' && !me)) screen = <Splash />;
   else if (auth === 'signedOut') screen = <Login />;
   else if (me && me.needsPassword && backend.setPassword) screen = <ChoosePassword />;
   else if (me && !me.onboarded) screen = <Onboarding />;

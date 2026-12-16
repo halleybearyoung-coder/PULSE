@@ -7,6 +7,7 @@ import { validateUsername } from '../../lib/premium';
 import { handleError, run, signOut, startGateway } from '../../state/actions';
 import { useStore } from '../../state/store';
 import type { User } from '../../types';
+import { SignInDownload } from '../GetApp';
 import { PulseLogo } from '../ServerRail';
 import { Avatar, Field, Spinner } from '../ui';
 
@@ -245,6 +246,7 @@ export function Login() {
               : 'Sign in with your Google account'
             : `Connected to ${config.apiUrl}`}
       </p>
+      <SignInDownload />
       <a className="auth-made-by" href="https://asteroid.works" target="_blank" rel="noopener">
         Made by Asteroid Works
       </a>

@@ -1760,3 +1760,47 @@ select.input { cursor: pointer; }
   /* Bigger touch targets */
   .nav-row, .channel-row { min-height: 40px; }
 }
+
+/* ───────────────────────── Download page ───────────────────────── */
+.download-page {
+  min-height: 100vh;
+  min-height: 100dvh;
+  overflow-y: auto;
+  height: 100%;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  background:
+    radial-gradient(1100px 600px at 15% 5%, rgba(255, 77, 109, 0.2), transparent 60%),
+    radial-gradient(900px 500px at 95% 95%, rgba(162, 89, 255, 0.16), transparent 60%),
+    var(--bg-rail);
+}
+.download-top { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 18px clamp(16px, 4vw, 40px); }
+.download-top .btn { gap: 6px; }
+.download-brand { display: inline-flex; align-items: center; gap: 10px; color: var(--text); font-weight: 800; font-size: 18px; text-decoration: none; }
+.download-brand-logo { width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; color: #fff; background: linear-gradient(135deg, #ff4d6d, #ff8a4c); }
+.download-main { position: relative; flex: 1; width: 100%; max-width: 920px; margin: 0 auto; padding: 24px 20px 40px; display: flex; flex-direction: column; align-items: center; text-align: center; gap: 14px; }
+.download-icon { width: 128px; height: 128px; border-radius: 30px; box-shadow: 0 18px 50px rgba(255, 77, 109, 0.4); }
+.download-main h1 { margin: 8px 0 0; font-size: clamp(32px, 6vw, 48px); letter-spacing: -0.02em; }
+.download-lead { margin: 0; color: var(--text-2); font-size: 17px; max-width: 520px; }
+.download-action { display: flex; flex-direction: column; align-items: center; gap: 12px; margin: 10px 0 6px; text-align: left; }
+.download-action .install-steps,
+.download-action .install-note { background: rgba(31, 33, 40, 0.85); border: 1px solid var(--line); border-radius: 14px; padding: 16px 18px 16px 36px; max-width: 520px; }
+.download-action .install-note { padding-left: 18px; }
+.install-btn.big { height: 56px; padding: 0 32px; font-size: 18px; border-radius: 28px; align-self: center; box-shadow: 0 10px 30px rgba(255, 77, 109, 0.35); }
+.download-platforms { width: 100%; display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px; margin-top: 14px; text-align: left; }
+.download-platform { position: relative; background: rgba(31, 33, 40, 0.85); border: 1px solid var(--line); border-radius: 14px; padding: 16px; display: flex; flex-direction: column; gap: 6px; }
+.download-platform svg { color: var(--text-3); }
+.download-platform.here { border-color: rgba(255, 77, 109, 0.6); }
+.download-platform.here svg { color: var(--accent); }
+.download-platform p { margin: 0; color: var(--text-2); font-size: 14px; }
+.download-here { position: absolute; top: 14px; right: 14px; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: var(--accent); }
+.download-share { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; justify-content: center; margin-top: 10px; }
+.download-foot { position: relative; text-align: center; padding: 20px; }
+.download-foot a { color: var(--text-3); font-size: 13px; text-decoration: none; }
+.download-foot a:hover { color: var(--text); }
+.copy-link { align-self: flex-start; gap: 6px; }
+.download-share .copy-link { align-self: center; }
+
+.auth-download { margin-top: 14px; display: inline-flex; align-items: center; gap: 8px; padding: 8px 16px; border-radius: 18px; background: var(--accent-soft); color: #fff; font-size: 14px; font-weight: 600; text-decoration: none; }
+.auth-download:hover:not(:disabled) { background: rgba(255, 77, 109, 0.26); }
