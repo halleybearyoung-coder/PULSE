@@ -119,6 +119,18 @@ h2 .verified-mark, h3 .verified-mark { vertical-align: -1px; }
 .pulse-approval .pa-title { font-size: 16px; }
 .pulse-approval .pa-detail { color: var(--text-2); font-size: 14px; }
 .pulse-approval .pa-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
+.notify-prompt { position: relative; margin: 8px; padding: 12px; border-radius: 10px; background: var(--bg-elev, #2b2d31); border: 1px solid rgba(255, 255, 255, 0.08); display: flex; flex-direction: column; gap: 8px; flex: none; }
+.notify-prompt .notify-title { display: flex; align-items: center; gap: 6px; font-weight: 700; }
+.notify-prompt p { margin: 0; font-size: 13px; color: var(--text-2); line-height: 1.35; }
+.notify-prompt .notify-close { position: absolute; top: 6px; right: 6px; width: 24px; height: 24px; }
+.notify-status { display: flex; align-items: center; gap: 12px; padding: 14px 16px; border-radius: 10px; background: var(--bg-side); margin-bottom: 12px; }
+.notify-status span { flex: 1; font-size: 14px; }
+.notify-status.granted { color: var(--ok, #3ba55d); }
+.notify-status.granted span { color: var(--text); }
+.notify-status.denied svg, .notify-status.unsupported svg { color: var(--danger, #ed4245); flex: none; }
+.notify-choices { border: 0; margin: 0; padding: 0; min-width: 0; }
+.notify-choices:disabled { opacity: 0.5; }
+.notify-choices h3 { margin: 4px 0; }
 .tag {
   background: var(--accent);
   color: #fff;

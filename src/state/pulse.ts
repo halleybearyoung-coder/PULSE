@@ -11,6 +11,7 @@ import { inviteUrl } from '../config';
 import { newId } from '../lib/id';
 import { PULSE_CHANNEL_ID, PULSE_SYSTEM_PROMPT, PULSE_USER_ID } from '../lib/pulseBot';
 import type { ID, Server, StatusSetting, User } from '../types';
+import { notifyPulseApproval } from './notify';
 import { applyEvent, get, localMessage, set } from './store';
 
 interface Plan {
@@ -45,6 +46,7 @@ function askApproval(plan: Plan): Promise<boolean> {
   return new Promise((resolve) => {
     pendingDecision = resolve;
     set({ pulseApproval: { title: plan.title, details: plan.details ?? [] } });
+    notifyPulseApproval(plan.title);
   });
 }
 

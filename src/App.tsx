@@ -11,6 +11,7 @@ import { ModalHost } from './components/modals/Modals';
 import { ProfileCardHost } from './components/ProfileCard';
 import { ServerRail } from './components/ServerRail';
 import { ChannelSidebar, DMSidebar, UserPanel, VoiceBar } from './components/Sidebar';
+import { NotificationPrompt } from './components/NotificationPrompt';
 import { Toasts, TooltipLayer } from './components/ui';
 import { boot, openModal, run, selectServer } from './state/actions';
 import { toast, useStore } from './state/store';
@@ -81,6 +82,7 @@ function Shell() {
       <ServerRail />
       <aside className="sidebar">
         {route.serverId === '@me' ? <DMSidebar /> : <ChannelSidebar serverId={route.serverId} />}
+        <NotificationPrompt />
         <VoiceBar />
         <UserPanel />
       </aside>

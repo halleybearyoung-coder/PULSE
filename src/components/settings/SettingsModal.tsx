@@ -11,6 +11,7 @@ import { ImagePicker } from '../modals/Modals';
 import { ProfileBody } from '../ProfileCard';
 import { Avatar, Field, Spinner } from '../ui';
 import { DeveloperTab } from './DeveloperTab';
+import { NotificationsTab } from './NotificationsTab';
 import { SaveBar, SettingsLayout } from './SettingsLayout';
 
 type Tab = SettingsTab | 'logout';
@@ -41,7 +42,7 @@ export function SettingsModal({ initialTab }: { initialTab?: SettingsTab }) {
         { title: 'Billing', items: [{ id: 'premium', label: PREMIUM_NAME, icon: <Gem size={16} className="premium-icon" /> }] },
         {
           title: 'App Settings',
-          items: [{ id: 'voice', label: 'Voice & Video' }, ...(demo ? [{ id: 'demo' as const, label: 'Demo Data' }] : [])],
+          items: [{ id: 'voice', label: 'Voice & Video' }, { id: 'notifications', label: 'Notifications' }, ...(demo ? [{ id: 'demo' as const, label: 'Demo Data' }] : [])],
         },
         ...(me.admin && backend.dev ? [{ title: 'Developer', items: [{ id: 'developer' as const, label: 'Codes & private chats', icon: <KeyRound size={16} /> }] }] : []),
         { items: [{ id: 'logout', label: 'Log Out', danger: true, icon: <LogOut size={16} /> }] },
@@ -51,6 +52,7 @@ export function SettingsModal({ initialTab }: { initialTab?: SettingsTab }) {
       {tab === 'profile' && <ProfileTab me={me} onUpgrade={() => setTab('premium')} />}
       {tab === 'premium' && <PremiumTab me={me} />}
       {tab === 'voice' && <VoiceTab />}
+      {tab === 'notifications' && <NotificationsTab />}
       {tab === 'demo' && <DemoTab />}
       {tab === 'developer' && <DeveloperTab />}
     </SettingsLayout>

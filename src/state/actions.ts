@@ -7,6 +7,7 @@ import { CARL_CHANNEL_ID, CARL_USER_ID, devCodeDigits } from '../lib/carl';
 import type { Attachment, ID, Message } from '../types';
 import { PULSE_CHANNEL_ID } from '../lib/pulseBot';
 import { runCommand } from './commands';
+import { notifyForEvent, startTitleBadge } from './notify';
 import { runPulse } from './pulse';
 import { applyEvent, get, localMessage, persistUiPrefs, resetStore, set, sortedServerChannels, toast, type Modal } from './store';
 
@@ -15,6 +16,7 @@ let disconnect: (() => void) | null = null;
 // ── session ───────────────────────────────────────────
 
 export async function boot() {
+  startTitleBadge();
   window.addEventListener('pulse:auth-expired', () => {
     if (get().auth !== 'signedOut') toast('Please sign in again.', 'error');
     void signOut();
@@ -34,7 +36,9 @@ export function startGateway() {
   try {
     disconnect = backend.connect(
       (e) => {
+        const before = e.t === 'RELATIONSHIP_UPDATE' ? get().relationships[e.d.user.id] : undefined;
         applyEvent(e);
+        notifyForEvent(e, before);
         callManager.onEvent(e);
         if (e.t === 'READY') restoreRoute();
         if (e.t === 'CALL_RING' && !get().channels[e.d.channelId]) {

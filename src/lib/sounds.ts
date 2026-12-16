@@ -73,3 +73,29 @@ export function blip(up: boolean) {
     /* no audio */
   }
 }
+
+/** Soft two-note ping for a new message notification. */
+export function ping() {
+  try {
+    const ctx = new AudioContext();
+    [
+      [988, 0],
+      [1319, 0.09],
+    ].forEach(([freq, at]) => {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.value = freq;
+      const t = ctx.currentTime + at;
+      g.gain.setValueAtTime(0, t);
+      g.gain.linearRampToValueAtTime(0.05, t + 0.015);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.25);
+      osc.connect(g).connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.3);
+    });
+    setTimeout(() => void ctx.close().catch(() => {}), 600);
+  } catch {
+    /* no audio */
+  }
+}
