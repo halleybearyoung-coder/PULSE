@@ -46,9 +46,12 @@ This packs the whole app (HTML, styles and all JavaScript) into one self-contain
 | **DMs & friends** | friend requests, accept/ignore, block, online/all/pending lists, "Active now" |
 | **Calls** | voice channels and 1:1 DM calls with ringing, mute, deafen, camera, screen share, speaking indicators, focus view |
 | **Profiles** | display name, username, pronouns, bio, custom status, presence (online/idle/DND/invisible), avatar |
-| **PULSE** | A bot in everyone's direct messages that does things for you (make servers, invite friends, send messages and friend requests, kick/ban, status and profile). It shows an Approve / Deny card before every step, and acts only as you |
+| **PULSE** | A bot in everyone's direct messages that does things for you: sets up servers (with channels and a welcome message), invites friends, starts polls and events, catches you up on a chat, sets channel topics, makes invite links, sends messages and friend requests, kick/ban, status and profile, and reminders. It shows an Approve / Deny card before every step, and acts only as you |
+| **Pulse app** | Installs as an app (its own window and icon on computers, Home Screen on phones) from **Discover → Download Pulse**. `public/manifest.webmanifest` + `public/sw.js`; icons come from `node scripts/make-icons.mjs`. Phones get a one-pane layout |
+| **Discover** | The compass button: get the app, meet the bots, create or join servers, the fun commands, and a link to [asteroid.works](https://asteroid.works) |
+| **Polls & events** | `/poll Question? \| a \| b` and `/event Name \| when \| where` post cards people vote / RSVP on by clicking (votes are reactions, one per person) |
 | **Notifications** | Desktop notifications for DMs, @mentions, friend requests, calls and PULSE approvals, with a ping and an unread count in the tab title. A card asks the browser for permission; Settings → Notifications picks what alerts you. Works while Pulse is open in any tab |
-| **Commands** | `/help`, `/kick`, `/ban`, `/unban`, `/pulse`, `/carl`. Type `/` to see them. Bans are enforced by the security rules |
+| **Commands** | `/help`, `/poll`, `/event`, `/roll`, `/flip`, `/kick`, `/ban`, `/unban`, `/pulse`, `/carl`. Type `/` to see them. Bans are enforced by the security rules |
 | **CARL BOT** | A helper bot in everyone's direct messages, powered by Gemini through Firebase AI Logic (no API key in the site's code) |
 | **Developer panel** | Surge codes (9–10 characters, with expiry dates, optionally for specific usernames), and private chats that only people with a code made for them can join |
 | **Surge (premium)** | 2 tiers; perks: banner, two-colour profile theme, GIF avatar, 4k-char messages, bigger uploads, 1080p60 screen share, badge |

@@ -18,12 +18,15 @@ export function SettingsLayout<T extends string>({
   onSelect,
   onClose,
   children,
+  footer,
 }: {
   sections: { title?: string; items: NavItem<T>[] }[];
   active: T;
   onSelect: (id: T) => void;
   onClose: () => void;
   children: ReactNode;
+  /** Small print under the menu. */
+  footer?: ReactNode;
 }) {
   useEscape(onClose);
   return createPortal(
@@ -41,6 +44,7 @@ export function SettingsLayout<T extends string>({
               ))}
             </div>
           ))}
+          {footer && <div className="settings-nav-foot">{footer}</div>}
         </div>
       </nav>
       <main className="settings-content">

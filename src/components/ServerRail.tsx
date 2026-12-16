@@ -1,7 +1,7 @@
 import { Compass, Plus } from 'lucide-react';
 import { useMemo, type ReactNode } from 'react';
 import { cls } from '../lib/format';
-import { goHome, openModal, selectServer } from '../state/actions';
+import { goHome, openDiscover, openModal, selectServer, showList } from '../state/actions';
 import { channelLabel, dmPartner, useStore } from '../state/store';
 import { Avatar, ServerIcon } from './ui';
 
@@ -46,6 +46,7 @@ export function ServerRail() {
   const channels = useStore((s) => s.channels);
   const users = useStore((s) => s.users);
   const route = useStore((s) => s.route);
+  const discover = useStore((s) => s.view === 'discover');
   const unread = useStore((s) => s.unread);
   const mentions = useStore((s) => s.mentions);
   const me = useStore((s) => s.me)!;
@@ -67,7 +68,16 @@ export function ServerRail() {
 
   return (
     <nav className="rail" aria-label="Servers">
-      <RailItem active={route.serverId === '@me'} tip="Direct Messages" onClick={() => goHome(route.serverId === '@me' ? route.channelId : null)} className="rail-home" badge={incoming}>
+      <RailItem
+        active={route.serverId === '@me' && !discover}
+        tip="Direct Messages"
+        onClick={() => {
+          goHome(route.serverId === '@me' ? route.channelId : null);
+          showList();
+        }}
+        className="rail-home"
+        badge={incoming}
+      >
         <PulseLogo />
       </RailItem>
       {unreadDMs.map((dm) => {
@@ -84,10 +94,13 @@ export function ServerRail() {
         <RailItem
           key={s.id}
           tip={s.name}
-          active={route.serverId === s.id}
+          active={route.serverId === s.id && !discover}
           unread={serverUnread[s.id]}
           badge={serverMentions[s.id]}
-          onClick={() => selectServer(s.id)}
+          onClick={() => {
+            selectServer(s.id);
+            showList();
+          }}
         >
           <ServerIcon server={s} />
         </RailItem>
@@ -95,7 +108,7 @@ export function ServerRail() {
       <RailItem tip="Add a Server" onClick={() => openModal({ kind: 'addServer' })} className="rail-action">
         <Plus size={24} />
       </RailItem>
-      <RailItem tip="Join with an invite" onClick={() => openModal({ kind: 'addServer' })} className="rail-action">
+      <RailItem tip="Discover" active={discover} onClick={openDiscover} className="rail-action">
         <Compass size={22} />
       </RailItem>
     </nav>

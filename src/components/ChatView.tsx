@@ -11,7 +11,7 @@ import { Composer } from './Composer';
 import { MemberList } from './MemberList';
 import { MessageItem, useMdContext } from './MessageItem';
 import { ProfileBody } from './ProfileCard';
-import { Avatar, IconButton, Spinner, VerifiedMark } from './ui';
+import { Avatar, IconButton, MobileBack, Spinner, VerifiedMark } from './ui';
 
 export function ChatView({ channelId }: { channelId: ID }) {
   const ch = useStore((s) => s.channels[channelId]);
@@ -60,6 +60,7 @@ export function ChatView({ channelId }: { channelId: ID }) {
       onDrop={onDrop}
     >
       <header className="main-header">
+        <MobileBack />
         {isDM && partner ? (
           <>
             <Avatar user={partner} size={26} presence />
@@ -307,6 +308,7 @@ function ChannelIntro({ channelId }: { channelId: ID }) {
 export function EmptyMain({ title, body, children }: { title: string; body?: string; children?: ReactNode }) {
   return (
     <div className="empty-main">
+      <MobileBack floating />
       <div className="empty-art">
         <Hash size={56} />
       </div>

@@ -5,6 +5,7 @@ import { config } from './config';
 import { ChoosePassword, Login, Onboarding, Splash } from './components/auth/Auth';
 import { VoiceRoom } from './components/CallStage';
 import { ChatView, EmptyMain } from './components/ChatView';
+import { DiscoverSidebar, DiscoverView } from './components/DiscoverView';
 import { FriendsView } from './components/FriendsView';
 import { IncomingCall } from './components/IncomingCall';
 import { ModalHost } from './components/modals/Modals';
@@ -13,7 +14,7 @@ import { ServerRail } from './components/ServerRail';
 import { ChannelSidebar, DMSidebar, UserPanel, VoiceBar } from './components/Sidebar';
 import { NotificationPrompt } from './components/NotificationPrompt';
 import { Toasts, TooltipLayer } from './components/ui';
-import { boot, openModal, run, selectServer } from './state/actions';
+import { boot, openChannelWhenReady, openModal, run, selectServer } from './state/actions';
 import { toast, useStore } from './state/store';
 
 let booted = false;
@@ -46,6 +47,8 @@ export default function App() {
 
 function Shell() {
   const route = useStore((s) => s.route);
+  const view = useStore((s) => s.view);
+  const pane = useStore((s) => s.pane);
   const channel = useStore((s) => (route.channelId ? s.channels[route.channelId] : undefined));
   const servers = useStore((s) => s.servers);
   const gateway = useStore((s) => s.gateway);
@@ -53,6 +56,7 @@ function Shell() {
 
   useInviteLink();
   usePremiumReturn();
+  useOpenLink();
 
   // A server's channels can arrive a moment after the server itself (e.g. right after creating it).
   useEffect(() => {
@@ -60,7 +64,9 @@ function Shell() {
   }, [route.serverId, route.channelId, hasText]);
 
   let main;
-  if (route.serverId === '@me') {
+  if (view === 'discover') {
+    main = <DiscoverView />;
+  } else if (route.serverId === '@me') {
     main = channel ? <ChatView channelId={channel.id} /> : <FriendsView />;
   } else if (!servers[route.serverId]) {
     main = <EmptyMain title="Loading server…" />;
@@ -73,7 +79,7 @@ function Shell() {
   }
 
   return (
-    <div className="app">
+    <div className="app" data-pane={pane}>
       {gateway === 'reconnecting' && (
         <div className="conn-banner">
           <WifiOff size={14} /> Connection lost — reconnecting…
@@ -81,7 +87,7 @@ function Shell() {
       )}
       <ServerRail />
       <aside className="sidebar">
-        {route.serverId === '@me' ? <DMSidebar /> : <ChannelSidebar serverId={route.serverId} />}
+        {view === 'discover' ? <DiscoverSidebar /> : route.serverId === '@me' ? <DMSidebar /> : <ChannelSidebar serverId={route.serverId} />}
         <NotificationPrompt />
         <VoiceBar />
         <UserPanel />
@@ -106,6 +112,16 @@ function useInviteLink() {
         toast(`Joined ${server.name}!`, 'success');
       }
     });
+  }, []);
+}
+
+/** ?open=pulse, ?open=carl, ?open=discover or ?open=<chat id>: the installed app's shortcuts and notifications. */
+function useOpenLink() {
+  useEffect(() => {
+    const id = new URLSearchParams(location.search).get('open');
+    if (!id) return;
+    history.replaceState(null, '', config.basePath);
+    openChannelWhenReady(id);
   }, []);
 }
 

@@ -2,6 +2,7 @@
  * Desktop notifications through the browser's Notification API. They show while Pulse is open
  * in a tab, even a background one. (Alerts with the site fully closed would need a push server.)
  */
+import { isStandalone, serviceWorker } from './install';
 
 export interface NotifyPrefs {
   /** Master switch for desktop notifications on this device. */
@@ -83,30 +84,53 @@ export interface ShowOptions {
   /** Stays until clicked (calls). */
   sticky?: boolean;
   onClick?: () => void;
+  /** The chat to open when it's clicked, if Pulse had to be reopened. */
+  channelId?: string;
 }
 
-/** Show a desktop notification if allowed. Returns whether one was shown. */
+const clickHandlers = new Map<string, () => void>();
+const mobile = typeof navigator !== 'undefined' && /Android|iPhone|iPad|iPod/.test(navigator.userAgent);
+
+/** Show a desktop notification if allowed. Returns whether one was shown (or handed to the service worker). */
 export function showNotification(o: ShowOptions): boolean {
   if (notifyPermission() !== 'granted') return false;
-  try {
-    const n = new Notification(o.title, {
-      body: o.body?.slice(0, 200),
-      icon: o.icon && !o.icon.startsWith('data:image/svg') ? o.icon : `${import.meta.env.BASE_URL}pulse.svg`,
-      tag: o.tag,
-      requireInteraction: o.sticky,
-      silent: true, // Pulse plays its own sound
-    });
-    n.onclick = () => {
-      window.focus();
-      o.onClick?.();
-      n.close();
-    };
-    if (!o.sticky) setTimeout(() => n.close(), 8000);
-    return true;
-  } catch {
-    // e.g. Android Chrome only allows notifications from a service worker.
-    return false;
+  const icon = o.icon && !o.icon.startsWith('data:image/svg') ? o.icon : `${import.meta.env.BASE_URL}icons/icon-192.png`;
+  const body = o.body?.slice(0, 200);
+  // Phones (and the installed app on iPhone) only allow notifications from the service worker.
+  if (!mobile && !isStandalone()) {
+    try {
+      const n = new Notification(o.title, { body, icon, tag: o.tag, requireInteraction: o.sticky, silent: true /* Pulse plays its own sound */ });
+      n.onclick = () => {
+        window.focus();
+        o.onClick?.();
+        n.close();
+      };
+      if (!o.sticky) setTimeout(() => n.close(), 8000);
+      return true;
+    } catch {
+      /* fall through to the service worker */
+    }
   }
+  const tag = o.tag ?? `pulse-${Date.now()}`;
+  if (o.onClick) clickHandlers.set(tag, o.onClick);
+  void serviceWorker().then((reg) =>
+    reg?.showNotification(o.title, { body, icon, tag, requireInteraction: o.sticky, silent: true, data: { channelId: o.channelId ?? null } }).catch(() => {}),
+  );
+  return true;
+}
+
+/** Clicks on notifications the service worker showed come back here. */
+export function listenForNotificationClicks(openChannel: (channelId: string) => void) {
+  if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return;
+  navigator.serviceWorker.addEventListener('message', (e: MessageEvent) => {
+    const d = e.data as { type?: string; tag?: string; channelId?: string | null } | null;
+    if (d?.type !== 'pulse-notification-click') return;
+    const handler = d.tag ? clickHandlers.get(d.tag) : undefined;
+    if (handler) {
+      clickHandlers.delete(d.tag!);
+      handler();
+    } else if (d.channelId) openChannel(d.channelId);
+  });
 }
 
 /** Turn Markdown-ish message text into a short plain preview. */

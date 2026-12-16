@@ -7,9 +7,11 @@ import { CARL_CHANNEL_ID, CARL_USER_ID, devCodeDigits } from '../lib/carl';
 import type { Attachment, ID, Message } from '../types';
 import { PULSE_CHANNEL_ID } from '../lib/pulseBot';
 import { runCommand } from './commands';
+import { listenForNotificationClicks } from '../lib/notifications';
 import { notifyForEvent, startTitleBadge } from './notify';
+import { startReminders } from './reminders';
 import { runPulse } from './pulse';
-import { applyEvent, get, localMessage, persistUiPrefs, resetStore, set, sortedServerChannels, toast, type Modal } from './store';
+import { applyEvent, get, localMessage, persistUiPrefs, resetStore, set, sortedServerChannels, toast, useStore, type Modal } from './store';
 
 let disconnect: (() => void) | null = null;
 
@@ -17,6 +19,8 @@ let disconnect: (() => void) | null = null;
 
 export async function boot() {
   startTitleBadge();
+  listenForNotificationClicks((id) => openChannelWhenReady(id));
+  startReminders();
   window.addEventListener('pulse:auth-expired', () => {
     if (get().auth !== 'signedOut') toast('Please sign in again.', 'error');
     void signOut();
@@ -110,7 +114,7 @@ export function markRead(channelId: ID | null) {
 }
 
 export function goHome(channelId: ID | null = null) {
-  set({ route: { serverId: '@me', channelId }, profileCard: null });
+  set({ route: { serverId: '@me', channelId }, profileCard: null, view: 'chat', pane: 'main' });
   markRead(channelId);
   if (channelId) void loadMessages(channelId);
 }
@@ -120,7 +124,7 @@ export function selectServer(serverId: ID) {
   const list = sortedServerChannels(s.channels, serverId);
   const last = s.lastChannelByServer[serverId];
   const target = last && s.channels[last]?.serverId === serverId && s.channels[last].type === 'text' ? last : (list.find((c) => c.type === 'text')?.id ?? null);
-  set({ route: { serverId, channelId: target }, profileCard: null });
+  set({ route: { serverId, channelId: target }, profileCard: null, view: 'chat', pane: 'main' });
   markRead(target);
   if (target) void loadMessages(target);
 }
@@ -131,18 +135,52 @@ export function selectChannel(channelId: ID) {
   if (!ch) return;
   if (ch.type === 'voice') {
     void callManager.join(ch.id);
-    set({ route: { serverId: ch.serverId!, channelId } });
+    set({ route: { serverId: ch.serverId!, channelId }, view: 'chat', pane: 'main' });
     return;
   }
   const serverId = ch.serverId ?? '@me';
   set({
     route: { serverId, channelId },
+    view: 'chat',
+    pane: 'main',
     lastChannelByServer: ch.serverId ? { ...s.lastChannelByServer, [ch.serverId]: channelId } : s.lastChannelByServer,
     profileCard: null,
   });
   persistUiPrefs();
   markRead(channelId);
   void loadMessages(channelId);
+}
+
+/** The Discover page (get the app, bots, joining servers). */
+export function openDiscover() {
+  set({ view: 'discover', pane: 'main', profileCard: null });
+}
+
+/** Phones: back from a chat to the list of chats and channels. */
+export function showList() {
+  set({ pane: 'list' });
+}
+
+/**
+ * Open a chat by id once it has loaded ("discover" opens Discover). Used by ?open= links (the
+ * installed app's shortcuts) and by notifications clicked after Pulse was closed.
+ */
+export function openChannelWhenReady(id: string) {
+  const go = () => {
+    if (id === 'discover') {
+      openDiscover();
+      return true;
+    }
+    const ch = get().channels[id];
+    if (!ch) return false;
+    selectChannel(id);
+    return true;
+  };
+  if (go()) return;
+  const stop = useStore.subscribe(() => {
+    if (go()) stop();
+  });
+  setTimeout(stop, 30_000);
 }
 
 export function openModal(modal: Modal) {
@@ -288,6 +326,19 @@ export function toggleReaction(channelId: ID, messageId: ID, emoji: string) {
   const m = s.messages[channelId]?.find((x) => x.id === messageId);
   const mine = !!(s.me && m?.reactions.find((r) => r.emoji === emoji)?.userIds.includes(s.me.id));
   void run(() => (mine ? backend.removeReaction(channelId, messageId, emoji) : backend.addReaction(channelId, messageId, emoji)));
+}
+
+/** Polls and events: one choice each, so picking another option moves your vote. Picking yours again takes it back. */
+export function vote(channelId: ID, messageId: ID, emoji: string, choices: string[]) {
+  const s = get();
+  const me = s.me?.id;
+  const m = s.messages[channelId]?.find((x) => x.id === messageId);
+  if (!me || !m) return;
+  const mine = m.reactions.filter((r) => choices.includes(r.emoji) && r.userIds.includes(me)).map((r) => r.emoji);
+  void run(async () => {
+    for (const e of mine) await backend.removeReaction(channelId, messageId, e);
+    if (!mine.includes(emoji)) await backend.addReaction(channelId, messageId, emoji);
+  });
 }
 
 export function setReplyingTo(channelId: ID, messageId: ID | null) {

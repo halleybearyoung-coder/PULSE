@@ -12,6 +12,7 @@ import { ProfileBody } from '../ProfileCard';
 import { Avatar, Field, Spinner } from '../ui';
 import { DeveloperTab } from './DeveloperTab';
 import { NotificationsTab } from './NotificationsTab';
+import { ASTEROID_URL } from '../DiscoverView';
 import { SaveBar, SettingsLayout } from './SettingsLayout';
 
 type Tab = SettingsTab | 'logout';
@@ -24,6 +25,14 @@ export function SettingsModal({ initialTab }: { initialTab?: SettingsTab }) {
     <SettingsLayout<Tab>
       active={tab}
       onClose={closeModal}
+      footer={
+        <>
+          <div>Pulse {__APP_VERSION__}</div>
+          <a href={ASTEROID_URL} target="_blank" rel="noopener">
+            Made by Asteroid Works ↗
+          </a>
+        </>
+      }
       onSelect={(t) => {
         if (t === 'logout') {
           confirmAction({ title: 'Log Out', body: 'Are you sure you want to log out?', confirmLabel: 'Log Out', danger: true, onConfirm: () => signOut() });

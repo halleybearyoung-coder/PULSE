@@ -1,11 +1,12 @@
-import { ArrowRight, CornerUpLeft, Download, EyeOff, FileText, Gem, Pencil, PhoneCall, Reply, SmilePlus, Trash2 } from 'lucide-react';
+import { ArrowRight, BarChart3, CalendarDays, Clock, CornerUpLeft, Download, EyeOff, FileText, Gem, MapPin, Pencil, PhoneCall, Reply, SmilePlus, Trash2 } from 'lucide-react';
 import { memo, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { backend } from '../api/backend';
 import { isJumbo, replaceShortcodes } from '../lib/emoji';
 import { cls, formatBytes, formatStamp, formatTime } from '../lib/format';
 import { renderMarkdown, type MdContext } from '../lib/markdown';
+import { cardEmoji, parseEvent, parsePoll, RSVP, type Poll, type PulseEvent } from '../lib/polls';
 import { PREMIUM_NAME } from '../lib/premium';
-import { confirmAction, discardFailed, openModal, run, setReplyingTo, showProfile, toggleReaction } from '../state/actions';
+import { confirmAction, discardFailed, openModal, run, setReplyingTo, showProfile, toggleReaction, vote } from '../state/actions';
 import { mentionsMe, useStore, type UIMessage } from '../state/store';
 import type { Attachment, User } from '../types';
 import { EmojiPicker } from './EmojiPicker';
@@ -78,6 +79,9 @@ export const MessageItem = memo(function MessageItem({
 
   const highlighted = !isMine && (mentionsMe(m.content, me) || replyTo?.authorId === me.id);
   const jumbo = isJumbo(m.content);
+  const card = useMemo(() => parsePoll(m.content) ?? parseEvent(m.content), [m.content]);
+  // A poll's votes (an event's RSVPs) show on the card, not as loose reactions.
+  const reactions = card ? m.reactions.filter((r) => !cardEmoji(card).includes(r.emoji)) : m.reactions;
 
   const onDelete = (shift: boolean) => {
     const del = () => run(() => backend.deleteMessage(m.channelId, m.id));
@@ -152,6 +156,8 @@ export const MessageItem = memo(function MessageItem({
           )}
           {editing ? (
             <EditBox message={m} onDone={() => setEditing(false)} />
+          ) : card ? (
+            <VoteCard card={card} message={m} md={md} disabled={!!m.pending || !!m.failed || local} />
           ) : (
             m.content && (
               <div className={cls('msg-content', jumbo && 'jumbo')}>
@@ -172,9 +178,9 @@ export const MessageItem = memo(function MessageItem({
               ))}
             </div>
           )}
-          {m.reactions.length > 0 && (
+          {reactions.length > 0 && (
             <div className="reactions">
-              {m.reactions.map((r) => (
+              {reactions.map((r) => (
                 <button
                   key={r.emoji}
                   className={cls('reaction', r.userIds.includes(me.id) && 'mine')}
@@ -255,6 +261,90 @@ export const MessageItem = memo(function MessageItem({
     </div>
   );
 });
+
+/** A poll or event, with buttons to vote / RSVP (one choice each). */
+function VoteCard({ card, message: m, md, disabled }: { card: Poll | PulseEvent; message: UIMessage; md: MdContext; disabled: boolean }) {
+  const me = useStore((s) => s.me)!;
+  const users = useStore((s) => s.users);
+  const choices = cardEmoji(card);
+  const votes = (emoji: string) => m.reactions.find((r) => r.emoji === emoji)?.userIds ?? [];
+  const pick = (emoji: string) => !disabled && vote(m.channelId, m.id, emoji, choices);
+
+  if (card.kind === 'poll') {
+    const total = new Set(choices.flatMap(votes)).size;
+    const voted = choices.some((e) => votes(e).includes(me.id));
+    return (
+      <div className="vote-card">
+        <div className="vote-kind">
+          <BarChart3 size={14} /> Poll
+        </div>
+        <div className="vote-title">{card.question}</div>
+        <div className="poll-options">
+          {card.options.map((o) => {
+            const ids = votes(o.emoji);
+            const pct = total ? Math.round((ids.length / total) * 100) : 0;
+            return (
+              <button key={o.emoji} className={cls('poll-option', ids.includes(me.id) && 'mine')} onClick={() => pick(o.emoji)} disabled={disabled} data-tip={ids.length ? reactionTip(ids, users, me.id) : undefined}>
+                <span className="poll-bar" style={{ width: `${voted ? pct : 0}%` }} />
+                <span className="poll-emoji">{o.emoji}</span>
+                <span className="poll-text">{o.text}</span>
+                {voted && (
+                  <span className="poll-count">
+                    {ids.length} · {pct}%
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+        <div className="vote-foot">
+          {total} {total === 1 ? 'vote' : 'votes'} · {voted ? 'Click your answer again to take your vote back' : 'Pick one to see the results'}
+        </div>
+      </div>
+    );
+  }
+
+  const going = votes('✅')
+    .map((id) => users[id])
+    .filter(Boolean);
+  return (
+    <div className="vote-card event">
+      <div className="vote-kind">
+        <CalendarDays size={14} /> Event
+      </div>
+      <div className="vote-title">{card.title}</div>
+      <div className="event-meta">
+        <Clock size={15} /> {card.when}
+      </div>
+      {card.where && (
+        <div className="event-meta">
+          <MapPin size={15} /> {card.where}
+        </div>
+      )}
+      {card.details && <div className="event-details">{renderMarkdown(card.details, md)}</div>}
+      <div className="rsvp-row">
+        {RSVP.map((r) => {
+          const ids = votes(r.emoji);
+          return (
+            <button key={r.emoji} className={cls('rsvp', ids.includes(me.id) && 'mine')} onClick={() => pick(r.emoji)} disabled={disabled} data-tip={ids.length ? reactionTip(ids, users, me.id) : undefined}>
+              {r.emoji} {r.label} <b>{ids.length}</b>
+            </button>
+          );
+        })}
+      </div>
+      {going.length > 0 && (
+        <div className="event-going">
+          {going.slice(0, 8).map((u) => (
+            <Avatar key={u.id} user={u} size={22} />
+          ))}
+          <span>
+            {going.length} going{going.some((u) => u.id === me.id) ? ', including you' : ''}
+          </span>
+        </div>
+      )}
+    </div>
+  );
+}
 
 function reactionTip(ids: string[], users: Record<string, User>, meId: string): string {
   const names = ids.map((id) => (id === meId ? 'You' : (users[id]?.displayName ?? 'Someone')));

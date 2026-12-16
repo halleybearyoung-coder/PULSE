@@ -6,7 +6,12 @@ import { viteSingleFile } from 'vite-plugin-singlefile';
 // self-contained single-file/index.html.
 const single = process.env.SINGLE_FILE === 'true';
 
+import { readFileSync } from 'node:fs';
+
+const version = (JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')) as { version: string }).version;
+
 export default defineConfig({
+  define: { __APP_VERSION__: JSON.stringify(version) },
   // On GitHub Pages the site lives at https://<user>.github.io/<repo>/, so the build needs that
   // sub-path as its base. The deploy workflow sets VITE_BASE; locally it's "/". The single-file
   // build uses "./" so the file works from whatever folder it's uploaded to.

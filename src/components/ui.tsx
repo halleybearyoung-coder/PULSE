@@ -1,9 +1,10 @@
-import { Bot, Crown, Gem, Sparkles, X } from 'lucide-react';
+import { ArrowLeft, Bot, Crown, Gem, Sparkles, X } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type CSSProperties, type MouseEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { colorFor, initials } from '../lib/id';
 import { cls, formatShortDate } from '../lib/format';
 import { PREMIUM_NAME } from '../lib/premium';
+import { showList } from '../state/actions';
 import { useStore } from '../state/store';
 import type { Badge, Presence, Server, User } from '../types';
 
@@ -341,5 +342,14 @@ export function Field({ label, children, hint, error }: { label: string; childre
       {children}
       {hint && <span className="field-hint">{hint}</span>}
     </label>
+  );
+}
+
+/** Phones: back from a chat to the list of chats and channels. Hidden on wider screens. */
+export function MobileBack({ floating }: { floating?: boolean }) {
+  return (
+    <button className={cls('icon-btn mobile-back', floating && 'floating')} onClick={showList} aria-label="Back">
+      <ArrowLeft size={20} />
+    </button>
   );
 }

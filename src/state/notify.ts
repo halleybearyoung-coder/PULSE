@@ -52,6 +52,7 @@ export function notifyForEvent(e: GatewayEvent, before?: Relationship) {
         body: m.content ? preview(m.content) : files ? `sent ${files === 1 ? 'a file' : `${files} files`}` : '',
         icon: author?.avatarUrl,
         tag: `chat-${ch.id}`,
+        channelId: ch.id,
         onClick: () => selectChannel(ch.id),
       });
       return;
@@ -76,6 +77,7 @@ export function notifyForEvent(e: GatewayEvent, before?: Relationship) {
         body: 'Click to answer in Pulse.',
         icon: caller?.avatarUrl,
         tag: `call-${e.d.channelId}`,
+        channelId: e.d.channelId,
         sticky: true,
       });
       return;
@@ -86,16 +88,22 @@ export function notifyForEvent(e: GatewayEvent, before?: Relationship) {
 /** PULSE is waiting on an Approve / Deny card. */
 export function notifyPulseApproval(title: string) {
   if (!allowed() || !getNotifyPrefs().pulse || looking(PULSE_CHANNEL_ID)) return;
-  alert({ title: 'PULSE needs your approval', body: preview(title), icon: pulseUser.avatarUrl, tag: 'pulse-approval', onClick: () => selectChannel(PULSE_CHANNEL_ID) });
+  alert({ title: 'PULSE needs your approval', body: preview(title), icon: pulseUser.avatarUrl, tag: 'pulse-approval', channelId: PULSE_CHANNEL_ID, onClick: () => selectChannel(PULSE_CHANNEL_ID) });
 }
 
-/** "(3) Pulse" in the browser tab while you have unread DMs or @mentions. */
+/** "(3) Pulse" in the browser tab (and a number on the installed app's icon) while you have unread DMs or @mentions. */
 export function startTitleBadge() {
   const base = document.title.replace(/^\(\d+\+?\)\s*/, '') || 'Pulse';
+  const nav = navigator as Navigator & { setAppBadge?: (n?: number) => Promise<void>; clearAppBadge?: () => Promise<void> };
+  let lastBadge = -1;
   const update = (s: State) => {
     const n = Object.values(s.mentions).reduce((a, b) => a + b, 0);
     const title = n ? `(${n > 99 ? '99+' : n}) ${base}` : base;
     if (document.title !== title) document.title = title;
+    if (n !== lastBadge && nav.setAppBadge) {
+      lastBadge = n;
+      void (n ? nav.setAppBadge(n) : nav.clearAppBadge?.())?.catch(() => {});
+    }
   };
   update(get());
   useStore.subscribe(update);

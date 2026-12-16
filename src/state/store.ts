@@ -53,6 +53,10 @@ export interface State {
   mentions: Record<ID, number>;
 
   route: Route;
+  /** 'discover' shows the Discover page instead of the current chat. */
+  view: 'chat' | 'discover';
+  /** Phones show one thing at a time: the list of chats and channels, or the open one. */
+  pane: 'list' | 'main';
   lastChannelByServer: Record<ID, ID>;
   modal: Modal | null;
   profileCard: { userId: ID; x: number; y: number; serverId?: ID } | null;
@@ -87,6 +91,8 @@ const initial: State = {
   unread: {},
   mentions: {},
   route: { serverId: '@me', channelId: null },
+  view: 'chat',
+  pane: 'list',
   lastChannelByServer: JSON.parse(localStorage.getItem('pulse.lastChannels') ?? '{}'),
   modal: null,
   profileCard: null,

@@ -6,7 +6,7 @@ import { cls } from '../lib/format';
 import { callUser, confirmAction, openDM, run, selectChannel, showProfile } from '../state/actions';
 import { useStore } from '../state/store';
 import type { Relationship, User } from '../types';
-import { Avatar, IconButton, Menu, presenceLabel } from './ui';
+import { Avatar, IconButton, MobileBack, Menu, presenceLabel } from './ui';
 
 type Tab = 'online' | 'all' | 'pending' | 'blocked' | 'add';
 
@@ -49,6 +49,7 @@ export function FriendsView() {
   return (
     <div className="friends">
       <header className="main-header">
+        <MobileBack />
         <Users size={22} className="muted" />
         <h1>Friends</h1>
         <span className="header-sep" />

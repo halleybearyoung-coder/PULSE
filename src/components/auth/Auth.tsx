@@ -245,6 +245,9 @@ export function Login() {
               : 'Sign in with your Google account'
             : `Connected to ${config.apiUrl}`}
       </p>
+      <a className="auth-made-by" href="https://asteroid.works" target="_blank" rel="noopener">
+        Made by Asteroid Works
+      </a>
     </AuthShell>
   );
 }

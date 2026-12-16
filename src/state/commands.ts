@@ -1,7 +1,8 @@
 import { backend } from '../api/backend';
 import { CARL_CHANNEL_ID } from '../lib/carl';
 import { COMMANDS, parseCommand } from '../lib/commands';
-import { PULSE_CHANNEL_ID, PULSE_USER_ID } from '../lib/pulseBot';
+import { formatEvent, formatPoll } from '../lib/polls';
+import { isBotChannel, PULSE_CHANNEL_ID, PULSE_USER_ID } from '../lib/pulseBot';
 import type { ID, Server, User } from '../types';
 import { goHome, sendMessage } from './actions';
 import { get, localMessage } from './store';
@@ -31,6 +32,24 @@ export async function runCommand(channelId: ID, text: string): Promise<boolean> 
           '\n',
         ),
       );
+      return true;
+    }
+    case 'poll':
+    case 'event':
+    case 'roll':
+    case 'flip': {
+      if (isBotChannel(channelId)) {
+        note(channelId, `**/${info.name}** works in servers and direct messages with people.`);
+        return true;
+      }
+      let content: string;
+      try {
+        content = fun(info.name, cmd.rest);
+      } catch (err) {
+        note(channelId, `${(err as Error).message}\nTry: **${info.usage}**`);
+        return true;
+      }
+      void sendMessage(channelId, content);
       return true;
     }
     case 'pulse':
@@ -75,6 +94,40 @@ export async function runCommand(channelId: ID, text: string): Promise<boolean> 
     }
   }
   return false;
+}
+
+/** A random whole number from 1 to n. */
+function rand(n: number): number {
+  const a = new Uint32Array(1);
+  crypto.getRandomValues(a);
+  return (a[0] % n) + 1;
+}
+
+/** The message a /poll, /event, /roll or /flip posts. Throws if what they typed doesn't work. */
+function fun(name: string, rest: string): string {
+  const parts = rest
+    .split('|')
+    .map((p) => p.trim())
+    .filter(Boolean);
+  switch (name) {
+    case 'poll':
+      if (parts.length < 3) throw new Error('Give a question and at least 2 options, split with |.');
+      return formatPoll(parts[0], parts.slice(1));
+    case 'event':
+      if (parts.length < 2) throw new Error('Give the event a name and a time, split with |.');
+      return formatEvent({ title: parts[0], when: parts[1], where: parts[2], details: parts.slice(3).join('\n') });
+    case 'flip':
+      return `🪙 flipped a coin: **${rand(2) === 1 ? 'Heads' : 'Tails'}**`;
+    default: {
+      const m = /^(?:(\d{1,2})?d)?(\d{1,4})?$/i.exec(rest.replace(/\s+/g, '')) ?? [];
+      const count = Math.min(Number(m[1] || 1), 10);
+      const sides = Number(m[2] || 6);
+      if (!m.length || sides < 2) throw new Error('Say how many sides, like **/roll 20**, or dice, like **/roll 2d6**.');
+      const rolls = Array.from({ length: count }, () => rand(sides));
+      const total = rolls.reduce((a, b) => a + b, 0);
+      return count > 1 ? `🎲 rolled **${total}** (${count}d${sides}: ${rolls.join(' + ')})` : `🎲 rolled **${total}** (1 to ${sides})`;
+    }
+  }
 }
 
 /** "@sam", "sam" or "Sam Smith" → a member (or, for /unban, a banned person). A string is an error to show. */

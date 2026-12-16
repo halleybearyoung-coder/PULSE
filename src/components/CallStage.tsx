@@ -5,7 +5,7 @@ import { cls, formatDuration } from '../lib/format';
 import { showProfile } from '../state/actions';
 import { dmPartner, useStore } from '../state/store';
 import type { ID, User, VoiceState } from '../types';
-import { Avatar, IconButton, Spinner } from './ui';
+import { Avatar, IconButton, MobileBack, Spinner } from './ui';
 
 function VideoEl({ stream, mirror, version }: { stream: MediaStream; mirror?: boolean; version: number }) {
   const ref = useRef<HTMLVideoElement>(null);
@@ -246,6 +246,7 @@ export function CallStage({ channelId, variant }: { channelId: ID; variant: 'roo
 export function VoiceRoom({ channelId }: { channelId: ID }) {
   return (
     <div className="voice-room">
+      <MobileBack floating />
       <CallStage channelId={channelId} variant="room" />
     </div>
   );

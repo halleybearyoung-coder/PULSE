@@ -1,10 +1,10 @@
 import { CirclePlus, FileText, Smile, X, Gem, ShieldCheck } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type ClipboardEvent, type KeyboardEvent } from 'react';
 import { backend } from '../api/backend';
-import { COMMANDS, type CommandInfo } from '../lib/commands';
+import { COMMANDS, commandFits, type CommandInfo } from '../lib/commands';
 import { replaceShortcodes } from '../lib/emoji';
 import { renderMarkdown } from '../lib/markdown';
-import { PULSE_CHANNEL_ID } from '../lib/pulseBot';
+import { isBotChannel, PULSE_CHANNEL_ID } from '../lib/pulseBot';
 import { decidePulse } from '../state/pulse';
 import { cls, formatBytes } from '../lib/format';
 import { limitsFor, PREMIUM_NAME } from '../lib/premium';
@@ -54,13 +54,16 @@ export function Composer({ channelId }: { channelId: ID }) {
     drafts.set(channelId, text);
   }, [channelId, text]);
 
-  // Autosize
+  // Autosize. (On phones the chat can be hidden behind the list, where nothing has a size:
+  // measure again once it shows.)
+  const pane = useStore((s) => s.pane);
   useEffect(() => {
     const el = ta.current;
     if (!el) return;
     el.style.height = 'auto';
+    if (!el.offsetParent) return;
     el.style.height = `${Math.min(el.scrollHeight, window.innerHeight * 0.4)}px`;
-  }, [text]);
+  }, [text, pane]);
 
   // Files dropped onto the chat area
   useEffect(() => {
@@ -100,8 +103,8 @@ export function Composer({ channelId }: { channelId: ID }) {
   // "/" at the start: suggest commands (server-only ones only inside a server).
   const slashQuery = /^\/([a-z]*)$/i.exec(text)?.[1].toLowerCase() ?? null;
   const slashMatches = useMemo(
-    () => (slashQuery === null ? [] : COMMANDS.filter((c) => c.name.startsWith(slashQuery) && (c.where === 'anywhere' || !!server))),
-    [slashQuery, server],
+    () => (slashQuery === null ? [] : COMMANDS.filter((c) => c.name.startsWith(slashQuery) && commandFits(c, { server: !!server, botChat: isBotChannel(channelId) }))),
+    [slashQuery, server, channelId],
   );
   useEffect(() => setSlashIdx(0), [slashQuery]);
 
