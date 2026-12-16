@@ -90,6 +90,18 @@ service cloud.firestore {
       }
 
       // Private chat with CARL BOT. Your browser writes your messages and Carl's Gemini replies.
+      // PULSE, the bot that does things for you (after you approve each one). Same rules as Carl.
+      match /pulse/{mid} {
+        allow read, delete: if signedIn() && me() == uid;
+        allow create: if signedIn() && me() == uid && request.resource.data.id == mid && request.resource.data.channelId == 'pulse'
+          && request.resource.data.authorId in [uid, 'pulse-bot'] && request.resource.data.kind == 'default'
+          && request.resource.data.content is string && request.resource.data.content.size() <= 8000
+          && request.resource.data.attachments is list && request.resource.data.attachments.size() <= 10
+          && request.resource.data.createdAt is int;
+        allow update: if signedIn() && me() == uid && onlyChanged(['content', 'editedAt', 'reactions'])
+          && request.resource.data.content is string && request.resource.data.content.size() <= 8000;
+      }
+
       match /carl/{mid} {
         allow read, delete: if signedIn() && me() == uid;
         allow create: if signedIn() && me() == uid
@@ -217,19 +229,24 @@ service cloud.firestore {
         && (request.resource.data.get('private', false) != true || isAdmin());
       allow delete: if signedIn() && resource.data.ownerId == me();
       allow update: if signedIn() && (
-        // owner: rename, change icon, kick (never add people directly)
+        // owner: rename, change icon, kick, ban and unban (never add people directly)
         (resource.data.ownerId == me()
-          && onlyChanged(['name', 'iconUrl', 'memberIds'])
+          && onlyChanged(['name', 'iconUrl', 'memberIds', 'bannedIds'])
           && me() in request.resource.data.memberIds
           && request.resource.data.memberIds.toSet().difference(resource.data.memberIds.toSet()).size() == 0
+          && request.resource.data.get('bannedIds', []) is list
+          && request.resource.data.get('bannedIds', []).size() <= 1000
+          && !(me() in request.resource.data.get('bannedIds', []))
+          && request.resource.data.memberIds.toSet().intersection(request.resource.data.get('bannedIds', []).toSet()).size() == 0
           && validServer(request.resource.data))
         // anyone but the owner: leave
         || (resource.data.ownerId != me()
           && onlyChanged(['memberIds'])
           && request.resource.data.memberIds.toSet() == resource.data.memberIds.toSet().difference([me()].toSet()))
         // join yourself, with a valid invite for this server. joinInvite is "<code>:<your uid>",
-        // so you can't ride on the code someone else used before you.
+        // so you can't ride on the code someone else used before you. Banned people can't.
         || (onlyChanged(['memberIds', 'joinInvite'])
+          && !(me() in resource.data.get('bannedIds', []))
           && request.resource.data.memberIds.toSet() == resource.data.memberIds.toSet().union([me()].toSet())
           && request.resource.data.memberIds.size() <= 1000
           && request.resource.data.joinInvite.split(':').size() == 2

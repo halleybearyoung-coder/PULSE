@@ -60,6 +60,15 @@ export interface State {
   incomingCall: { channelId: ID; callerId: ID } | null;
   showMembers: boolean;
   replyingTo: Record<ID, ID | null>;
+  /** PULSE is waiting for you to approve or deny this step. */
+  pulseApproval: PulseApproval | null;
+  /** PULSE is working on a request. */
+  pulseBusy: boolean;
+}
+
+export interface PulseApproval {
+  title: string;
+  details: string[];
 }
 
 const initial: State = {
@@ -85,6 +94,8 @@ const initial: State = {
   incomingCall: null,
   showMembers: localStorage.getItem('pulse.showMembers') !== '0',
   replyingTo: {},
+  pulseApproval: null,
+  pulseBusy: false,
 };
 
 export const useStore = create<State>(() => initial);
@@ -127,6 +138,14 @@ function removeServerLocal(s: State, serverId: ID): Partial<State> {
 }
 
 /** Apply a realtime event to the store. Every handler is idempotent. */
+/** A message only this browser sees: not saved anywhere, never sent to Gemini. */
+export function localMessage(channelId: ID, authorId: ID, content: string) {
+  applyEvent({
+    t: 'MESSAGE_CREATE',
+    d: { id: `local-${crypto.randomUUID()}`, channelId, authorId, content, kind: 'default', createdAt: Date.now(), editedAt: null, replyToId: null, attachments: [], reactions: [] },
+  });
+}
+
 export function applyEvent(e: GatewayEvent) {
   const s = get();
   switch (e.t) {

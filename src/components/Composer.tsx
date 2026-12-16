@@ -1,7 +1,11 @@
-import { CirclePlus, FileText, Smile, X, Gem } from 'lucide-react';
+import { CirclePlus, FileText, Smile, X, Gem, ShieldCheck } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type ClipboardEvent, type KeyboardEvent } from 'react';
 import { backend } from '../api/backend';
+import { COMMANDS, type CommandInfo } from '../lib/commands';
 import { replaceShortcodes } from '../lib/emoji';
+import { renderMarkdown } from '../lib/markdown';
+import { PULSE_CHANNEL_ID } from '../lib/pulseBot';
+import { decidePulse } from '../state/pulse';
 import { cls, formatBytes } from '../lib/format';
 import { limitsFor, PREMIUM_NAME } from '../lib/premium';
 import { notifyTyping, openModal, sendMessage, setReplyingTo } from '../state/actions';
@@ -32,6 +36,8 @@ export function Composer({ channelId }: { channelId: ID }) {
   const [uploads, setUploads] = useState<Upload[]>([]);
   const [emoji, setEmoji] = useState<{ x: number; y: number } | null>(null);
   const [mentionIdx, setMentionIdx] = useState(0);
+  const [slashIdx, setSlashIdx] = useState(0);
+  const approval = useStore((s) => (channelId === PULSE_CHANNEL_ID ? s.pulseApproval : null));
   const [caret, setCaret] = useState(0);
   const ta = useRef<HTMLTextAreaElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -91,6 +97,14 @@ export function Composer({ channelId }: { channelId: ID }) {
 
   useEffect(() => setMentionIdx(0), [mentionQuery]);
 
+  // "/" at the start: suggest commands (server-only ones only inside a server).
+  const slashQuery = /^\/([a-z]*)$/i.exec(text)?.[1].toLowerCase() ?? null;
+  const slashMatches = useMemo(
+    () => (slashQuery === null ? [] : COMMANDS.filter((c) => c.name.startsWith(slashQuery) && (c.where === 'anywhere' || !!server))),
+    [slashQuery, server],
+  );
+  useEffect(() => setSlashIdx(0), [slashQuery]);
+
   // Re-render while someone is typing so the indicator expires on time.
   const [, tick] = useState(0);
   useEffect(() => {
@@ -136,6 +150,16 @@ export function Composer({ channelId }: { channelId: ID }) {
     });
   };
 
+  const pickCommand = (c: CommandInfo) => {
+    const next = `/${c.name} `;
+    setText(next);
+    requestAnimationFrame(() => {
+      ta.current?.focus();
+      ta.current?.setSelectionRange(next.length, next.length);
+      setCaret(next.length);
+    });
+  };
+
   const pickMention = (u: User) => {
     const before = text.slice(0, caret);
     const at = before.lastIndexOf('@');
@@ -167,6 +191,18 @@ export function Composer({ channelId }: { channelId: ID }) {
   };
 
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (slashMatches.length) {
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        setSlashIdx((i) => (i + (e.key === 'ArrowDown' ? 1 : -1) + slashMatches.length) % slashMatches.length);
+        return;
+      }
+      if (e.key === 'Tab' || (e.key === 'Enter' && slashMatches[slashIdx] && `/${slashMatches[slashIdx].name}` !== text.trim())) {
+        e.preventDefault();
+        pickCommand(slashMatches[slashIdx]);
+        return;
+      }
+    }
     if (mentionMatches.length) {
       if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
         e.preventDefault();
@@ -198,6 +234,33 @@ export function Composer({ channelId }: { channelId: ID }) {
     }
   };
 
+  if (approval) {
+    const md = { usersByName: new Map<string, User>() };
+    return (
+      <div className="composer-wrap">
+        <div className="pulse-approval" role="alertdialog" aria-label="PULSE wants your approval">
+          <div className="pa-head">
+            <ShieldCheck size={16} /> PULSE wants to do this. Nothing happens unless you approve.
+          </div>
+          <div className="pa-title">{renderMarkdown(approval.title, md)}</div>
+          {approval.details.map((d, i) => (
+            <div key={i} className="pa-detail">
+              {renderMarkdown(d, md)}
+            </div>
+          ))}
+          <div className="pa-actions">
+            <button className="btn ghost" onClick={() => decidePulse(false)}>
+              Deny
+            </button>
+            <button className="btn primary" onClick={() => decidePulse(true)}>
+              Approve
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   const placeholder = ch.type === 'dm' ? `Message @${channelLabel(ch, users, me.id)}` : `Message #${ch.name}`;
   const over = text.length - limits.maxMessageLength;
   const typers = Object.entries(typing ?? {})
@@ -206,6 +269,17 @@ export function Composer({ channelId }: { channelId: ID }) {
 
   return (
     <div className="composer-wrap">
+      {slashMatches.length > 0 && (
+        <div className="autocomplete">
+          <h5>Commands</h5>
+          {slashMatches.map((c, i) => (
+            <div key={c.name} className={cls('autocomplete-row', 'command-row', i === slashIdx && 'active')} onMouseDown={(e) => (e.preventDefault(), pickCommand(c))} onMouseEnter={() => setSlashIdx(i)}>
+              <b>/{c.name}</b>
+              <small>{c.description}</small>
+            </div>
+          ))}
+        </div>
+      )}
       {mentionMatches.length > 0 && (
         <div className="autocomplete">
           <h5>Members matching @{mentionQuery}</h5>

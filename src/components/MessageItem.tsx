@@ -1,4 +1,4 @@
-import { ArrowRight, CornerUpLeft, Download, FileText, Gem, Pencil, PhoneCall, Reply, SmilePlus, Trash2 } from 'lucide-react';
+import { ArrowRight, CornerUpLeft, Download, EyeOff, FileText, Gem, Pencil, PhoneCall, Reply, SmilePlus, Trash2 } from 'lucide-react';
 import { memo, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { backend } from '../api/backend';
 import { isJumbo, replaceShortcodes } from '../lib/emoji';
@@ -56,6 +56,8 @@ export const MessageItem = memo(function MessageItem({
 
   const name = author?.displayName ?? 'Unknown user';
   const isMine = m.authorId === me.id;
+  /** Shown only in this browser (bot notes, command replies): nothing to react to or delete. */
+  const local = m.id.startsWith('local-');
 
   if (m.kind === 'system' || m.kind === 'call') {
     return (
@@ -195,6 +197,11 @@ export const MessageItem = memo(function MessageItem({
               </button>
             </div>
           )}
+          {local && (
+            <div className="ephemeral-note">
+              <EyeOff size={12} /> Only you can see this
+            </div>
+          )}
           {m.failed && (
             <div className="failed-note">
               Message failed to send.{' '}
@@ -205,7 +212,7 @@ export const MessageItem = memo(function MessageItem({
           )}
         </div>
       </div>
-      {!m.pending && !m.failed && !editing && (
+      {!m.pending && !m.failed && !local && !editing && (
         <div className="msg-actions">
           <button
             data-tip="Add Reaction"

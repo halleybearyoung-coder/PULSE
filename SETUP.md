@@ -121,7 +121,9 @@ The developer panel makes Surge codes and private-chat join codes. Only accounts
 
 **Private chats:** create one, then generate join codes for specific usernames with an expiry date. Those people enter the code under **+ → Join a Server**. A code only works for the usernames it lists, and only until it expires.
 
-## 10. Turn on CARL BOT (Gemini)
+## 10. Turn on CARL BOT and PULSE (Gemini)
+
+Both bots use Google's Gemini through **Firebase AI Logic**. PULSE also *does* things: Gemini proposes each step, the app shows an Approve / Deny card, and the step runs in your browser as you, so the security rules still limit it to what you could do yourself.
 
 Carl answers with Google's Gemini through **Firebase AI Logic**. Google keeps the Gemini API key on its servers inside your Firebase project; it's never in the website's code.
 

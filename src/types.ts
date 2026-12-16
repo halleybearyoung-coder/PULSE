@@ -69,6 +69,8 @@ export interface Server {
   createdAt: number;
   /** Private chat: only joinable with a code the owner generated for specific people. */
   private?: boolean;
+  /** People the owner banned: they can't rejoin, even with an invite. */
+  bannedIds?: ID[];
 }
 
 /** A Surge code made with the developer panel's generator. */

@@ -53,6 +53,10 @@ export interface Backend {
   redeemCode?(code: string): Promise<{ tier: Exclude<PremiumTier, 'none'> }>;
   /** Developer panel (only works for admins). */
   readonly dev?: DevTools;
+  /** Gemini with tools (function calling), for the PULSE bot. Firebase only. */
+  readonly ai?: AiTools;
+  /** Post a bot's reply in that bot's private chat with you (PULSE). */
+  postBotMessage?(channelId: ID, content: string): Promise<void>;
   signOut(): Promise<void>;
 
   // ── Realtime ──────────────────────────────────────────
@@ -73,7 +77,11 @@ export interface Backend {
   createInvite(serverId: ID): Promise<string>;
   joinServer(code: string): Promise<Server>;
   listMembers(serverId: ID): Promise<User[]>;
-  kickMember(serverId: ID, userId: ID): Promise<void>;
+  /** Owner only. `announceIn`: a text channel to post "X was kicked" in. */
+  kickMember(serverId: ID, userId: ID, opts?: { announceIn?: ID }): Promise<void>;
+  /** Owner only: remove someone and stop them rejoining, even with an invite. */
+  banMember?(serverId: ID, userId: ID, opts?: { announceIn?: ID }): Promise<void>;
+  unbanMember?(serverId: ID, userId: ID): Promise<void>;
 
   // ── Channels ──────────────────────────────────────────
   createChannel(serverId: ID, input: { name: string; type: Extract<ChannelType, 'text' | 'voice'>; topic?: string }): Promise<Channel>;
@@ -108,6 +116,30 @@ export interface Backend {
 }
 
 export type GatewayStatus = 'connecting' | 'connected' | 'reconnecting' | 'closed';
+
+// ── Gemini (shapes match Firebase AI Logic's, so they pass straight through) ──
+export type AiPart =
+  | { text: string }
+  | { functionCall: { name: string; args: object } }
+  | { functionResponse: { name: string; response: object } };
+export interface AiContent {
+  role: 'user' | 'model';
+  parts: AiPart[];
+}
+/** A tool the model may ask to use. `parameters` is a JSON-schema-style object. */
+export interface AiFunction {
+  name: string;
+  description: string;
+  parameters?: { type: 'object'; properties: Record<string, object>; required?: string[] };
+}
+export interface AiTools {
+  /** One model turn. Throws an Error whose message is already friendly. */
+  generate(req: { system: string; contents: AiContent[]; tools: AiFunction[] }): Promise<{
+    content: AiContent;
+    text: string;
+    calls: { name: string; args: Record<string, unknown> }[];
+  }>;
+}
 
 export interface DevTools {
   /**

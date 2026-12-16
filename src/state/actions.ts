@@ -5,7 +5,10 @@ import { newId } from '../lib/id';
 import { ringer } from '../lib/sounds';
 import { CARL_CHANNEL_ID, CARL_USER_ID, devCodeDigits } from '../lib/carl';
 import type { Attachment, ID, Message } from '../types';
-import { applyEvent, get, persistUiPrefs, resetStore, set, sortedServerChannels, toast, type Modal } from './store';
+import { PULSE_CHANNEL_ID } from '../lib/pulseBot';
+import { runCommand } from './commands';
+import { runPulse } from './pulse';
+import { applyEvent, get, localMessage, persistUiPrefs, resetStore, set, sortedServerChannels, toast, type Modal } from './store';
 
 let disconnect: (() => void) | null = null;
 
@@ -198,13 +201,6 @@ export async function loadOlder(channelId: ID): Promise<boolean> {
 
 // ── CARL BOT's secret developer unlock ────────────────
 
-/** A message only this browser sees (not saved, never sent to Gemini). */
-function localMessage(authorId: ID, content: string) {
-  applyEvent({
-    t: 'MESSAGE_CREATE',
-    d: { id: `local-${newId()}`, channelId: CARL_CHANNEL_ID, authorId, content, kind: 'default', createdAt: Date.now(), editedAt: null, replyToId: null, attachments: [], reactions: [] },
-  });
-}
 
 /**
  * The developer sent CARL BOT something shaped like the secret code. Firebase compares it with
@@ -221,8 +217,8 @@ async function tryDevCode(content: string): Promise<boolean> {
     console.warn('[dev code]', err);
   }
   if (!ok) return false;
-  localMessage(s.me.id, '•'.repeat(digits.length));
-  localMessage(CARL_USER_ID, '✅ **Developer mode unlocked.** Opening the developer panel…');
+  localMessage(CARL_CHANNEL_ID, s.me.id, '•'.repeat(digits.length));
+  localMessage(CARL_CHANNEL_ID, CARL_USER_ID, '✅ **Developer mode unlocked.** Opening the developer panel…');
   setTimeout(() => openModal({ kind: 'settings', tab: 'developer' }), 900);
   return true;
 }
@@ -230,7 +226,12 @@ async function tryDevCode(content: string): Promise<boolean> {
 export async function sendMessage(channelId: ID, content: string, attachments: Attachment[] = []) {
   const s = get();
   if (!s.me) return;
+  if (attachments.length === 0 && content.trim().startsWith('/') && (await runCommand(channelId, content))) return;
   if (channelId === CARL_CHANNEL_ID && attachments.length === 0 && (await tryDevCode(content))) return;
+  if (channelId === PULSE_CHANNEL_ID && s.pulseBusy) {
+    toast('PULSE is still working on your last request.');
+    return;
+  }
   const nonce = newId();
   const replyToId = s.replyingTo[channelId] ?? null;
   const optimistic: Message & { pending: boolean } = {
@@ -257,6 +258,7 @@ export async function sendMessage(channelId: ID, content: string, attachments: A
     const now = get();
     const list = now.messages[channelId] ?? [];
     set({ messages: { ...now.messages, [channelId]: list.map((m) => (m.nonce === nonce || m.id === msg.id ? msg : m)).filter((m, i, arr) => arr.findIndex((x) => x.id === m.id) === i) } });
+    if (channelId === PULSE_CHANNEL_ID) void runPulse();
   } catch (err) {
     const now = get();
     set({ messages: { ...now.messages, [channelId]: (now.messages[channelId] ?? []).map((m) => (m.nonce === nonce ? { ...m, pending: false, failed: true } : m)) } });

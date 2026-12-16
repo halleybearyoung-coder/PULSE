@@ -10,7 +10,7 @@
  * the server: they decide who can read and write what. Publish them before inviting anyone.
  */
 import { getApp, getApps, initializeApp, type FirebaseApp } from 'firebase/app';
-import { getAI, getGenerativeModel, GoogleAIBackend, type Content, type GenerativeModel } from 'firebase/ai';
+import { getAI, getGenerativeModel, GoogleAIBackend, type Content, type FunctionDeclaration, type GenerativeModel } from 'firebase/ai';
 import {
   browserPopupRedirectResolver,
   browserSessionPersistence,
@@ -79,6 +79,7 @@ import { getDownloadURL, getStorage, ref as storageRef, uploadBytes } from 'fire
 import { config } from '../../config';
 import { accessCode, colorFor, inviteCode, newId } from '../../lib/id';
 import { CARL_CHANNEL_ID, CARL_FALLBACK_MODEL, CARL_MODEL, CARL_SYSTEM_PROMPT, CARL_USER_ID, carlUser } from '../../lib/carl';
+import { BOT_CHANNELS, isBotChannel, PULSE_USER_ID, pulseUser } from '../../lib/pulseBot';
 import { compressImage, imageSize } from '../../lib/image';
 import { parseInviteCode } from '../../lib/invite';
 import { limitsFor, PLANS, PREMIUM_NAME, validateUsername } from '../../lib/premium';
@@ -105,7 +106,7 @@ import type {
   VoiceState,
   VoiceStateInput,
 } from '../../types';
-import type { Backend, DevTools, GatewayStatus, UploadPurpose } from '../backend';
+import type { AiContent, AiTools, Backend, DevTools, GatewayStatus, UploadPurpose } from '../backend';
 import { ApiError, AuthError } from '../errors';
 
 type UserDoc = Omit<User, 'presence'> & { onboarded: boolean };
@@ -156,6 +157,7 @@ function normServer(id: ID, d: DocumentData): Server {
     memberIds: Array.isArray(d.memberIds) ? d.memberIds : [],
     createdAt: num(d.createdAt),
     private: d.private === true,
+    bannedIds: Array.isArray(d.bannedIds) ? d.bannedIds : [],
   };
 }
 
@@ -407,6 +409,7 @@ export class FirebaseBackend implements Backend {
 
   private async userById(id: ID): Promise<User | null> {
     if (id === CARL_USER_ID) return carlUser;
+    if (id === PULSE_USER_ID) return pulseUser;
     let d = this.userDocs.get(id);
     if (!d) {
       const snap = await getDoc(doc(this.fs, 'users', id)).catch(() => null);
@@ -454,7 +457,7 @@ export class FirebaseBackend implements Backend {
 
   private msgs(ch: Channel): CollectionReference {
     // CARL BOT's chat is private to each person: users/{uid}/carl
-    if (ch.id === CARL_CHANNEL_ID) return collection(this.fs, 'users', this.requireUid(), 'carl');
+    if (isBotChannel(ch.id)) return collection(this.fs, 'users', this.requireUid(), ch.id);
     return collection(this.chRef(ch), 'messages');
   }
 
@@ -750,7 +753,7 @@ export class FirebaseBackend implements Backend {
     ]);
     if (gen !== this.gen) return;
 
-    await this.addCarl(uid);
+    await this.addBotChats(uid);
     if (gen !== this.gen) return;
     this.trackConnection(uid);
     for (const c of this.channels.values()) this.watchChannel(c);
@@ -762,7 +765,7 @@ export class FirebaseBackend implements Backend {
       t: 'READY',
       d: {
         me: this.me(),
-        users: [...[...this.userDocs.values()].map((d) => this.pub(d)), carlUser],
+        users: [...[...this.userDocs.values()].map((d) => this.pub(d)), carlUser, pulseUser],
         servers: [...this.servers.values()],
         channels: [...this.channels.values()],
         relationships: [...this.rels.values()],
@@ -948,7 +951,7 @@ export class FirebaseBackend implements Backend {
       },
       'messages',
     );
-    if (ch.id === CARL_CHANNEL_ID) {
+    if (isBotChannel(ch.id)) {
       this.channelUnsubs.set(ch.id, unMessages);
       return;
     }
@@ -1235,10 +1238,37 @@ export class FirebaseBackend implements Backend {
     await this.guard(() => updateDoc(doc(this.fs, 'servers', id), { memberIds: arrayRemove(uid) }));
   }
 
-  async kickMember(serverId: ID, userId: ID) {
+  async kickMember(serverId: ID, userId: ID, opts: { announceIn?: ID } = {}) {
     this.ownedServer(serverId);
     if (userId === this.uid) throw new ApiError("You can't kick yourself");
+    if (!this.servers.get(serverId)?.memberIds.includes(userId)) throw new ApiError("They aren't in this server.");
     await this.guard(() => updateDoc(doc(this.fs, 'servers', serverId), { memberIds: arrayRemove(userId) }));
+    await this.announce(opts.announceIn, `kicked ${await this.nameOf(userId)} from the server.`);
+  }
+
+  async banMember(serverId: ID, userId: ID, opts: { announceIn?: ID } = {}) {
+    this.ownedServer(serverId);
+    if (userId === this.uid) throw new ApiError("You can't ban yourself");
+    if (this.servers.get(serverId)?.bannedIds?.includes(userId)) throw new ApiError("They're already banned.");
+    await this.guard(() => updateDoc(doc(this.fs, 'servers', serverId), { memberIds: arrayRemove(userId), bannedIds: arrayUnion(userId) }));
+    await this.announce(opts.announceIn, `banned ${await this.nameOf(userId)} from the server.`);
+  }
+
+  async unbanMember(serverId: ID, userId: ID) {
+    this.ownedServer(serverId);
+    if (!this.servers.get(serverId)?.bannedIds?.includes(userId)) throw new ApiError("They aren't banned here.");
+    await this.guard(() => updateDoc(doc(this.fs, 'servers', serverId), { bannedIds: arrayRemove(userId) }));
+  }
+
+  private async nameOf(userId: ID) {
+    const u = await this.userById(userId).catch(() => null);
+    return u ? `${u.displayName} (@${u.username})` : 'someone';
+  }
+
+  /** A "<you> kicked X" line in a text channel. */
+  private async announce(channelId: ID | undefined, line: string) {
+    const ch = channelId ? this.channels.get(channelId) : undefined;
+    if (ch?.type === 'text') await this.postMessage(ch, line, 'system').catch(() => {});
   }
 
   async createInvite(serverId: ID) {
@@ -1371,7 +1401,7 @@ export class FirebaseBackend implements Backend {
     };
     const batch = writeBatch(this.fs);
     batch.set(ref, msg);
-    if (ch.id !== CARL_CHANNEL_ID) batch.update(this.chRef(ch), { lastMessageAt: msg.createdAt });
+    if (!isBotChannel(ch.id)) batch.update(this.chRef(ch), { lastMessageAt: msg.createdAt });
     await batch.commit();
     return msg;
   }
@@ -1442,9 +1472,10 @@ export class FirebaseBackend implements Backend {
     }
     const inlineBytes = attachments.reduce((sum, a) => sum + (a.url.startsWith('data:') ? a.url.length : 0), 0);
     if (inlineBytes > 900_000) throw new ApiError('Those attachments are too big to send together. Try fewer images per message.');
-    if (ch.id === CARL_CHANNEL_ID) {
+    if (isBotChannel(ch.id)) {
       const mine = await this.guard(() => this.postMessage(ch, content, 'default', { replyToId: input.replyToId ?? null, attachments, nonce: input.nonce }));
-      void this.carlReply(ch);
+      // Carl answers here. PULSE is run by the app (src/state/pulse.ts), because it needs your approvals.
+      if (ch.id === CARL_CHANNEL_ID) void this.carlReply(ch);
       return mine;
     }
     return this.guard(
@@ -1505,7 +1536,7 @@ export class FirebaseBackend implements Backend {
   }
 
   async sendTyping(channelId: ID) {
-    if (channelId === CARL_CHANNEL_ID) return;
+    if (isBotChannel(channelId)) return;
     const uid = this.requireUid();
     await dbSet(dbRef(this.db, `typing/${channelId}/${uid}`), serverTimestamp()).catch(() => {});
   }
@@ -1620,26 +1651,57 @@ export class FirebaseBackend implements Backend {
 
   private carlModels = new Map<string, GenerativeModel>();
 
-  /** Everyone gets a private DM with Carl. */
-  private async addCarl(uid: ID) {
-    let last = 1;
-    try {
-      const snap = await getDocs(query(collection(this.fs, 'users', uid, 'carl'), orderBy('createdAt', 'desc'), limit(1)));
-      if (!snap.empty) last = num(snap.docs[0].data().createdAt) || 1;
-    } catch {
-      /* rules not published yet; Carl still shows */
-    }
-    this.channels.set(CARL_CHANNEL_ID, {
-      id: CARL_CHANNEL_ID,
-      type: 'dm',
-      serverId: null,
-      name: '',
-      topic: '',
-      position: 0,
-      recipientIds: [uid, CARL_USER_ID],
-      lastMessageAt: last,
-    });
+  /** Everyone gets a private DM with each bot (Carl and PULSE). */
+  private async addBotChats(uid: ID) {
+    await Promise.all(
+      Object.entries(BOT_CHANNELS).map(async ([channelId, botId], i) => {
+        let last = 2 - i; // Carl, then PULSE, until you talk to them
+        try {
+          const snap = await getDocs(query(collection(this.fs, 'users', uid, channelId), orderBy('createdAt', 'desc'), limit(1)));
+          if (!snap.empty) last = num(snap.docs[0].data().createdAt) || last;
+        } catch {
+          /* rules not published yet; the bot still shows */
+        }
+        this.channels.set(channelId, { id: channelId, type: 'dm', serverId: null, name: '', topic: '', position: 0, recipientIds: [uid, botId], lastMessageAt: last });
+      }),
+    );
   }
+
+  async postBotMessage(channelId: ID, content: string) {
+    const botId = BOT_CHANNELS[channelId];
+    if (!botId) throw new ApiError('Not a bot chat');
+    await this.postMessage(this.ch(channelId), content.slice(0, 7800), 'default', {}, botId);
+  }
+
+  readonly ai: AiTools = {
+    generate: async ({ system, contents, tools }) => {
+      const make = (model: string) =>
+        getGenerativeModel(getAI(this.app, { backend: new GoogleAIBackend() }), {
+          model,
+          systemInstruction: system,
+          tools: tools.length ? [{ functionDeclarations: tools as FunctionDeclaration[] }] : undefined,
+          generationConfig: { maxOutputTokens: 1000, temperature: 0.4 },
+        });
+      try {
+        const res = await this.askGemini(make, contents as Content[]);
+        const r = res.response;
+        let text = '';
+        try {
+          text = r.text().trim();
+        } catch {
+          /* only tool calls, or blocked */
+        }
+        const content = (r.candidates?.[0]?.content as AiContent | undefined) ?? { role: 'model', parts: [{ text }] };
+        const calls = (r.functionCalls() ?? []).map((c) => ({ name: c.name, args: (c.args ?? {}) as Record<string, unknown> }));
+        if (!text && !calls.length) throw new ApiError("I couldn't come up with an answer. Try saying it another way?");
+        return { content: { role: 'model', parts: content.parts }, text, calls };
+      } catch (err) {
+        console.warn('[pulse]', err);
+        if (err instanceof ApiError && err.status !== 0) throw err;
+        throw new ApiError(carlTrouble(err));
+      }
+    },
+  };
 
   private carl(model: string): GenerativeModel {
     // Firebase AI Logic keeps the Gemini API key on Google's servers, inside the Firebase
@@ -1656,16 +1718,20 @@ export class FirebaseBackend implements Backend {
     return m;
   }
 
+  private askCarl(contents: Content[]) {
+    return this.askGemini((m) => this.carl(m), contents);
+  }
+
   /** Ask the main model; if it's slow, busy, retired or erroring, ask the fallback model. */
-  private async askCarl(contents: Content[]) {
+  private async askGemini(model: (name: string) => GenerativeModel, contents: Content[]) {
     try {
-      return await withTimeout(this.carl(CARL_MODEL).generateContent({ contents }), 25_000, 'Carl took too long to answer.');
+      return await withTimeout(model(CARL_MODEL).generateContent({ contents }), 25_000, 'Carl took too long to answer.');
     } catch (err) {
       const status = aiStatus(err);
       const slow = /took too long/.test(aiMessage(err));
       if (CARL_MODEL === CARL_FALLBACK_MODEL || !(slow || status === 404 || status === 429 || status >= 500)) throw err;
       console.warn('[carl] main model failed, trying the fallback', err);
-      return await withTimeout(this.carl(CARL_FALLBACK_MODEL).generateContent({ contents }), 45_000, 'Carl took too long to answer.');
+      return await withTimeout(model(CARL_FALLBACK_MODEL).generateContent({ contents }), 45_000, 'Carl took too long to answer.');
     }
   }
 
