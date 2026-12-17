@@ -261,6 +261,18 @@ export function applyEvent(e: GatewayEvent) {
       set(patch);
       return;
     }
+    case 'READ_STATE': {
+      // Read on another device. Anything newer than that is still unread here.
+      const id = e.d.channelId;
+      const ch = s.channels[id];
+      if (!ch || e.d.at < ch.lastMessageAt || (!s.unread[id] && !s.mentions[id])) return;
+      const unread = { ...s.unread };
+      const mentions = { ...s.mentions };
+      delete unread[id];
+      delete mentions[id];
+      set({ unread, mentions });
+      return;
+    }
     case 'MESSAGE_UPDATE': {
       const list = s.messages[e.d.channelId];
       if (list) set({ messages: { ...s.messages, [e.d.channelId]: upsertMessage(list, e.d)! } });

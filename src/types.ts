@@ -199,7 +199,9 @@ export type GatewayEvent =
   | { t: 'RELATIONSHIP_REMOVE'; d: { userId: ID } }
   | { t: 'VOICE_STATE_UPDATE'; d: { userId: ID; state: VoiceState | null } }
   | { t: 'CALL_RING'; d: { channelId: ID; callerId: ID } }
-  | { t: 'CALL_SIGNAL'; d: CallSignal };
+  | { t: 'CALL_SIGNAL'; d: CallSignal }
+  /** You read this DM up to `at` on another device. */
+  | { t: 'READ_STATE'; d: { channelId: ID; at: number } };
 
 export interface ProfilePatch {
   username?: string;

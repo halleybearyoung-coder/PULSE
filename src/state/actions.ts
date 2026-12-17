@@ -43,7 +43,12 @@ export function startGateway() {
         applyEvent(e);
         notifyForEvent(e, before);
         callManager.onEvent(e);
-        if (e.t === 'READY') restoreRoute();
+        if (e.t === 'READY') {
+          restoreRoute();
+          void loadUnread();
+        }
+        // Came in while that chat is open in front of you: it's read (also after a restart).
+        if (e.t === 'MESSAGE_CREATE' && e.d.channelId === get().route.channelId && document.visibilityState === 'visible') markRead(e.d.channelId);
         if (e.t === 'CALL_RING' && !get().channels[e.d.channelId]) {
           backend.openDM(e.d.callerId).then((ch) => {
             const s = get();
@@ -101,9 +106,34 @@ function restoreRoute() {
   if (r.channelId) void loadMessages(r.channelId);
 }
 
+/** DMs that got messages while you were away get their red numbers (and the app icon's) back. */
+async function loadUnread() {
+  const rs = backend.readState;
+  if (!rs) return;
+  // Recount every DM from scratch; messages arriving from now on add to it live.
+  const s0 = get();
+  const isDM = (id: ID) => s0.channels[id]?.serverId === null;
+  const keep = (m: Record<ID, number>) => Object.fromEntries(Object.entries(m).filter(([id]) => !isDM(id)));
+  set({ unread: keep(s0.unread), mentions: keep(s0.mentions) });
+  const counts = await rs.unreadCounts().catch(() => ({}) as Record<ID, number>);
+  const s = get();
+  const unread = { ...s.unread };
+  const mentions = { ...s.mentions };
+  for (const [id, n] of Object.entries(counts)) {
+    if (!s.channels[id]) continue;
+    if (s.route.channelId === id && document.visibilityState === 'visible') continue; // it's open in front of you
+    unread[id] = (unread[id] ?? 0) + n;
+    mentions[id] = (mentions[id] ?? 0) + n;
+  }
+  set({ unread, mentions });
+  if (s.route.channelId && document.visibilityState === 'visible') markRead(s.route.channelId);
+}
+
 export function markRead(channelId: ID | null) {
   if (!channelId) return;
-  const { unread, mentions } = get();
+  const { unread, mentions, channels } = get();
+  const ch = channels[channelId];
+  if (ch?.serverId === null) backend.readState?.markRead(channelId, ch.lastMessageAt);
   if (!unread[channelId] && !mentions[channelId]) return;
   const u = { ...unread };
   const m = { ...mentions };

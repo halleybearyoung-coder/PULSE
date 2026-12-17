@@ -92,7 +92,10 @@ export function notifyBotApproval(channelId: string, botName: string, title: str
   alert({ title: `${botName} needs your approval`, body: preview(title), icon: bot?.avatarUrl ?? pulseUser.avatarUrl, tag: 'bot-approval', channelId, onClick: () => selectChannel(channelId) });
 }
 
-/** "(3) Pulse" in the browser tab (and a number on the installed app's icon) while you have unread DMs or @mentions. */
+/**
+ * Unread DM messages and @mentions as a red number: on the installed app's icon, on the
+ * browser tab's icon, and "(3) Pulse" in the tab title.
+ */
 export function startTitleBadge() {
   const base = document.title.replace(/^\(\d+\+?\)\s*/, '') || 'Pulse';
   const nav = navigator as Navigator & { setAppBadge?: (n?: number) => Promise<void>; clearAppBadge?: () => Promise<void> };
@@ -101,11 +104,55 @@ export function startTitleBadge() {
     const n = Object.values(s.mentions).reduce((a, b) => a + b, 0);
     const title = n ? `(${n > 99 ? '99+' : n}) ${base}` : base;
     if (document.title !== title) document.title = title;
-    if (n !== lastBadge && nav.setAppBadge) {
-      lastBadge = n;
-      void (n ? nav.setAppBadge(n) : nav.clearAppBadge?.())?.catch(() => {});
-    }
+    if (n === lastBadge) return;
+    lastBadge = n;
+    if (nav.setAppBadge) void (n ? nav.setAppBadge(n) : nav.clearAppBadge?.())?.catch(() => {});
+    void tabIconBadge(n);
   };
   update(get());
   useStore.subscribe(update);
+}
+
+let tabIcons: { el: HTMLLinkElement; href: string; type: string }[] | null = null;
+let iconImage: Promise<HTMLImageElement | null> | null = null;
+/** The newest number asked for, so a slow image load can't paint an older one. */
+let wantedTabBadge = 0;
+
+/** The browser tab's icon with a red number in the corner (back to the plain icon at 0). */
+async function tabIconBadge(n: number) {
+  wantedTabBadge = n;
+  tabIcons ??= [...document.querySelectorAll<HTMLLinkElement>('link[rel="icon"]')].map((el) => ({ el, href: el.href, type: el.type }));
+  if (!n) {
+    for (const t of tabIcons) Object.assign(t.el, { href: t.href, type: t.type });
+    return;
+  }
+  iconImage ??= new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => resolve(null);
+    img.src = `${import.meta.env.BASE_URL}icons/icon-192.png`;
+  });
+  const img = await iconImage;
+  if (!img || n !== wantedTabBadge) return;
+  const size = 64;
+  const c = document.createElement('canvas');
+  c.width = c.height = size;
+  const g = c.getContext('2d');
+  if (!g) return;
+  g.drawImage(img, 0, 0, size, size);
+  const label = n > 99 ? '99+' : String(n);
+  g.font = 'bold 34px system-ui, -apple-system, "Segoe UI", sans-serif';
+  const h = 40;
+  const w = Math.max(h, g.measureText(label).width + 16);
+  const x = size - w;
+  g.fillStyle = '#f23f43';
+  g.beginPath();
+  g.roundRect(x, 0, w, h, h / 2);
+  g.fill();
+  g.fillStyle = '#fff';
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.fillText(label, x + w / 2, h / 2 + 2);
+  const url = c.toDataURL('image/png');
+  for (const t of tabIcons) Object.assign(t.el, { href: url, type: 'image/png' });
 }

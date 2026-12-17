@@ -143,6 +143,15 @@ service cloud.firestore {
         && request.resource.data.status in ['online', 'idle', 'dnd', 'invisible'];
       allow update: if signedIn() && me() == uid && onlyChanged(['status'])
         && request.resource.data.status in ['online', 'idle', 'dnd', 'invisible'];
+
+      // How far you've read each DM (so messages that came while Pulse was closed still count
+      // on the app icon), shared between your devices. "_base" is when this started.
+      match /reads/{cid} {
+        allow read, delete: if signedIn() && me() == uid;
+        allow create, update: if signedIn() && me() == uid && cid.size() <= 128
+          && request.resource.data.keys().hasOnly(['at'])
+          && request.resource.data.at is int;
+      }
     }
 
     // ── developer: admins, Surge codes ───────────────────

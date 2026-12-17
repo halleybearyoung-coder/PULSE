@@ -58,6 +58,8 @@ export interface Backend {
   readonly ai?: AiTools;
   /** Post a bot's reply in that bot's private chat with you (PULSE, Overview). */
   postBotMessage?(channelId: ID, content: string, extra?: { search?: SearchInfo }): Promise<void>;
+  /** How far you've read each DM, kept between visits and devices (Firebase). */
+  readonly readState?: ReadState;
   signOut(): Promise<void>;
 
   // ── Realtime ──────────────────────────────────────────
@@ -174,4 +176,11 @@ export const backend: Backend =
 
 export function demoAuth(): DemoAuth | null {
   return backend instanceof MockBackend ? backend : null;
+}
+
+export interface ReadState {
+  /** Messages from others in each DM that came in while you were away (up to 100 a chat). */
+  unreadCounts(): Promise<Record<ID, number>>;
+  /** You've seen this DM up to its newest message (sent at `newest`). */
+  markRead(channelId: ID, newest: number): void;
 }

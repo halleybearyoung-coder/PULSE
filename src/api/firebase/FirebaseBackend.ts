@@ -109,7 +109,7 @@ import type {
   VoiceState,
   VoiceStateInput,
 } from '../../types';
-import type { AiContent, AiTools, Backend, DevTools, GatewayStatus, UploadPurpose } from '../backend';
+import type { AiContent, AiTools, Backend, DevTools, GatewayStatus, ReadState, UploadPurpose } from '../backend';
 import { ApiError, AuthError } from '../errors';
 
 type UserDoc = Omit<User, 'presence'> & { onboarded: boolean };
@@ -325,6 +325,10 @@ export class FirebaseBackend implements Backend {
   private typingSeen = new Map<string, number>();
   private readyAt = 0;
   private serverOffset = 0;
+  /** DM id → how far you've read it (userPrivate/{uid}/reads). */
+  private reads = new Map<ID, number>();
+  /** When read tracking started for you; DMs with nothing saved count from here. */
+  private readBase = 0;
   private connRef: DatabaseReference | null = null;
   private wasConnected = false;
 
@@ -621,6 +625,8 @@ export class FirebaseBackend implements Backend {
     this.servers.clear();
     this.channels.clear();
     this.rels.clear();
+    this.reads.clear();
+    this.readBase = 0;
     this.voice.clear();
     this.voiceRaw = {};
     this.connected.clear();
@@ -760,6 +766,8 @@ export class FirebaseBackend implements Backend {
       }),
       this.listenQuery(query(collection(this.fs, 'servers'), where('memberIds', 'array-contains', uid)), (snap, first) => this.onServers(snap, first)),
       this.listenQuery(query(collection(this.fs, 'dms'), where('recipientIds', 'array-contains', uid)), (snap, first) => this.onDMs(snap, first)),
+      // Not needed to start: without it the app just can't count what came in while you were away.
+      this.listenQuery(collection(this.fs, 'userPrivate', uid, 'reads'), (snap, first) => this.onReads(uid, snap, first)).catch((err) => console.warn('[firebase] read state', err)),
       this.listenRtdb('presence', (v) => this.onPresence(v)),
       this.listenRtdb('status', (v) => this.onStatusSettings(v)),
       this.listenRtdb('voice', (v) => this.onVoice(v)),
@@ -1061,6 +1069,59 @@ export class FirebaseBackend implements Backend {
     });
     this.unsubs.push(un);
   }
+
+  // ── read state (red numbers for DMs, also on the app icon) ──
+
+  private onReads(uid: ID, snap: QuerySnapshot, first: boolean) {
+    for (const c of snap.docChanges()) {
+      const at = num(c.doc.data().at);
+      if (c.doc.id === '_base') {
+        this.readBase = at;
+        continue;
+      }
+      if (c.type === 'removed' || at <= (this.reads.get(c.doc.id) ?? 0)) continue;
+      this.reads.set(c.doc.id, at);
+      // Read on another device: clear it here too. (Our own writes are already applied.)
+      if (!first && !c.doc.metadata.hasPendingWrites) this.out({ t: 'READ_STATE', d: { channelId: c.doc.id, at } });
+    }
+    if (first && !this.readBase) {
+      // First time: everything before now counts as read.
+      this.readBase = this.readyAt;
+      void setDoc(doc(this.fs, 'userPrivate', uid, 'reads', '_base'), { at: this.readyAt }).catch(() => {});
+    }
+  }
+
+  readonly readState: ReadState = {
+    unreadCounts: async () => {
+      const uid = this.requireUid();
+      const upTo = this.readyAt; // newer messages arrive live and are counted as they come
+      const counts: Record<ID, number> = {};
+      await Promise.all(
+        [...this.channels.values()].map(async (ch) => {
+          if (ch.serverId !== null || ch.recipientIds.some((r) => r !== uid && this.rels.get(r)?.type === 'blocked')) return;
+          const since = this.reads.get(ch.id) ?? this.readBase;
+          if (!since || ch.lastMessageAt <= since) return;
+          try {
+            const snap = await getDocs(query(this.msgs(ch), where('createdAt', '>', since), where('createdAt', '<=', upTo), orderBy('createdAt', 'desc'), limit(100)));
+            const n = snap.docs.filter((d) => d.data().authorId !== uid && d.data().kind !== 'system').length;
+            if (n) counts[ch.id] = n;
+          } catch (err) {
+            console.warn('[firebase] unread count', ch.id, err);
+          }
+        }),
+      );
+      return counts;
+    },
+    markRead: (channelId, newest) => {
+      const ch = this.channels.get(channelId);
+      if (!this.uid || !ch || ch.serverId !== null || !this.readBase) return;
+      if ((this.reads.get(channelId) ?? this.readBase) >= newest) return; // already saved
+      // Messages carry the sender's clock, so save whichever is later.
+      const at = Math.max(Date.now(), newest);
+      this.reads.set(channelId, at);
+      void setDoc(doc(this.fs, 'userPrivate', this.uid, 'reads', channelId), { at }).catch((err) => console.warn('[firebase] mark read', err));
+    },
+  };
 
   /** A ring can beat the DM listener; fetch the DM if we don't have it yet. */
   private async ensureDM(channelId: ID) {
