@@ -151,6 +151,9 @@ function MessageList({ channelId }: { channelId: ID }) {
   useLayoutEffect(() => {
     const el = scroller.current;
     if (!el) return;
+    // Something you just sent: always bring it into view.
+    const last = messages?.[messages.length - 1];
+    if (last?.authorId === me.id && last.pending) stick.current = true;
     if (restore.current) {
       el.scrollTop = el.scrollHeight - restore.current.height + restore.current.top;
       restore.current = null;

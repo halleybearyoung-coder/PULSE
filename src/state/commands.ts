@@ -3,10 +3,34 @@ import { CARL_CHANNEL_ID } from '../lib/carl';
 import { OVERVIEW_CHANNEL_ID } from '../lib/overviewBot';
 import { COMMANDS, parseCommand } from '../lib/commands';
 import { formatEvent, formatPoll } from '../lib/polls';
+import { weather } from '../lib/freeSearch';
+import { gifSearchEnabled } from '../lib/gifs';
+import {
+  action,
+  choose,
+  clap,
+  eightBall,
+  flipText,
+  joke,
+  LENNY,
+  me,
+  mock,
+  parseDice,
+  rate,
+  rockPaperScissors,
+  rollText,
+  SHRUG,
+  ship,
+  spoiler,
+  TABLEFLIP,
+  trivia,
+  UNFLIP,
+  withFace,
+} from '../lib/fun';
 import { isBotChannel, PULSE_CHANNEL_ID, PULSE_USER_ID } from '../lib/pulseBot';
 import type { ID, Server, User } from '../types';
 import { goHome, sendMessage } from './actions';
-import { get, localMessage } from './store';
+import { get, localMessage, set } from './store';
 
 /** Reply from PULSE that only you see. */
 const note = (channelId: ID, text: string) => localMessage(channelId, PULSE_USER_ID, text);
@@ -35,17 +59,48 @@ export async function runCommand(channelId: ID, text: string): Promise<boolean> 
       );
       return true;
     }
+    case 'gif': {
+      if (isBotChannel(channelId)) {
+        note(channelId, '**/gif** works in servers and direct messages with people.');
+        return true;
+      }
+      if (!gifSearchEnabled()) {
+        note(channelId, "GIF search isn't set up on this Pulse yet. You can still upload GIF files or paste links to GIFs.");
+        return true;
+      }
+      set({ gifSearch: { channelId, q: cmd.rest } });
+      return true;
+    }
     case 'poll':
     case 'event':
     case 'roll':
-    case 'flip': {
+    case 'flip':
+    case 'trivia':
+    case '8ball':
+    case 'choose':
+    case 'rps':
+    case 'rate':
+    case 'ship':
+    case 'joke':
+    case 'weather':
+    case 'hug':
+    case 'highfive':
+    case 'wave':
+    case 'me':
+    case 'spoiler':
+    case 'mock':
+    case 'clap':
+    case 'shrug':
+    case 'tableflip':
+    case 'unflip':
+    case 'lenny': {
       if (isBotChannel(channelId)) {
         note(channelId, `**/${info.name}** works in servers and direct messages with people.`);
         return true;
       }
       let content: string;
       try {
-        content = fun(info.name, cmd.rest);
+        content = await fun(info.name, cmd.rest);
       } catch (err) {
         note(channelId, `${(err as Error).message}\nTry: **${info.usage}**`);
         return true;
@@ -98,15 +153,8 @@ export async function runCommand(channelId: ID, text: string): Promise<boolean> 
   return false;
 }
 
-/** A random whole number from 1 to n. */
-function rand(n: number): number {
-  const a = new Uint32Array(1);
-  crypto.getRandomValues(a);
-  return (a[0] % n) + 1;
-}
-
-/** The message a /poll, /event, /roll or /flip posts. Throws if what they typed doesn't work. */
-function fun(name: string, rest: string): string {
+/** The message a fun command posts. Throws if what they typed doesn't work. */
+async function fun(name: string, rest: string): Promise<string> {
   const parts = rest
     .split('|')
     .map((p) => p.trim())
@@ -118,18 +166,56 @@ function fun(name: string, rest: string): string {
     case 'event':
       if (parts.length < 2) throw new Error('Give the event a name and a time, split with |.');
       return formatEvent({ title: parts[0], when: parts[1], where: parts[2], details: parts.slice(3).join('\n') });
-    case 'flip':
-      return `🪙 flipped a coin: **${rand(2) === 1 ? 'Heads' : 'Tails'}**`;
-    default: {
-      const m = /^(?:(\d{1,2})?d)?(\d{1,4})?$/i.exec(rest.replace(/\s+/g, '')) ?? [];
-      const count = Math.min(Number(m[1] || 1), 10);
-      const sides = Number(m[2] || 6);
-      if (!m.length || sides < 2) throw new Error('Say how many sides, like **/roll 20**, or dice, like **/roll 2d6**.');
-      const rolls = Array.from({ length: count }, () => rand(sides));
-      const total = rolls.reduce((a, b) => a + b, 0);
-      return count > 1 ? `🎲 rolled **${total}** (${count}d${sides}: ${rolls.join(' + ')})` : `🎲 rolled **${total}** (1 to ${sides})`;
+    case 'roll': {
+      const { count, sides } = parseDice(rest);
+      return rollText(count, sides);
     }
+    case 'flip':
+      return flipText();
+    case '8ball':
+      return eightBall(rest);
+    case 'choose':
+      return choose(rest);
+    case 'rps':
+      return rockPaperScissors(rest);
+    case 'rate':
+      return rate(rest);
+    case 'ship':
+      return ship(rest);
+    case 'joke':
+      return joke();
+    case 'trivia':
+      return trivia();
+    case 'weather': {
+      if (!rest.trim()) throw new Error('Where? Like **/weather Chicago**.');
+      const units = /^en-US|^en-LR|^my/.test(navigator.language) ? 'fahrenheit' : 'celsius';
+      const w = await weather(rest, 1, units);
+      // "Weather for X:\nNow: …\n2026-12-16: …" → one friendly post
+      const [head, now, today] = w.text.split('\n');
+      return `🌤️ **${head.replace(/^Weather for |:$/g, '')}**\n${now ?? ''}\n${today ? `Today: ${today.replace(/^\d{4}-\d{2}-\d{2}: /, '')}` : ''}`.trim();
+    }
+    case 'hug':
+    case 'highfive':
+    case 'wave':
+      return action(name, rest);
+    case 'me':
+      return me(rest);
+    case 'spoiler':
+      return spoiler(rest);
+    case 'mock':
+      return mock(rest);
+    case 'clap':
+      return clap(rest);
+    case 'shrug':
+      return withFace(rest, SHRUG);
+    case 'tableflip':
+      return withFace(rest, TABLEFLIP);
+    case 'unflip':
+      return withFace(rest, UNFLIP);
+    case 'lenny':
+      return withFace(rest, LENNY);
   }
+  throw new Error('Unknown command.');
 }
 
 /** "@sam", "sam" or "Sam Smith" → a member (or, for /unban, a banned person). A string is an error to show. */

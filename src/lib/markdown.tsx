@@ -4,7 +4,7 @@ import type { User } from '../types';
 /**
  * A small, safe Markdown subset (never uses innerHTML):
  *   **bold**  *italic*  _italic_  __underline__  ~~strike~~  ||spoiler||
- *   `code`  ```code blocks```  > quotes  links  @mentions
+ *   `code`  ```code blocks```  > quotes  links  @mentions  \* (a backslash shows the next symbol as is)
  */
 export interface MdContext {
   usersByName: Map<string, User>;
@@ -13,7 +13,7 @@ export interface MdContext {
 }
 
 const INLINE =
-  /(`+)([^`]+?)\1|\|\|([\s\S]+?)\|\||\*\*([\s\S]+?)\*\*|__([\s\S]+?)__|\*(?!\s)([^*]+?)\*|(?<![\p{L}\p{N}])_(?!\s)([^_]+?)_(?![\p{L}\p{N}])|~~([\s\S]+?)~~|(https?:\/\/[^\s<]+[^\s<.,:;"')\]!?])|@([a-z0-9_.]{2,32}|everyone|here)/gu;
+  /(`+)([^`]+?)\1|\|\|([\s\S]+?)\|\||\*\*([\s\S]+?)\*\*|__([\s\S]+?)__|\*(?!\s)([^*]+?)\*|(?<![\p{L}\p{N}])_(?!\s)([^_]+?)_(?![\p{L}\p{N}])|~~([\s\S]+?)~~|(https?:\/\/[^\s<]+[^\s<.,:;"')\]!?])|@([a-z0-9_.]{2,32}|everyone|here)|\\([\\*_~`|>@#-])/gu;
 
 function Spoiler({ children }: { children: ReactNode }) {
   const [open, setOpen] = useState(false);
@@ -45,6 +45,7 @@ function inline(text: string, ctx: MdContext, key: string): ReactNode[] {
           {m[9]}
         </a>,
       );
+    else if (m[11] !== undefined) out.push(m[11]);
     else if (m[10] !== undefined) {
       const name = m[10].toLowerCase();
       if (name === 'everyone' || name === 'here') out.push(<span key={k} className="mention">@{name}</span>);

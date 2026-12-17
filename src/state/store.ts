@@ -68,6 +68,8 @@ export interface State {
   botApproval: BotApproval | null;
   /** The chat of the bot that's working on a request (one at a time). */
   botBusy: ID | null;
+  /** /gif asked the message box of this chat to open the GIF picker. */
+  gifSearch: { channelId: ID; q: string } | null;
 }
 
 export interface BotApproval {
@@ -104,6 +106,7 @@ const initial: State = {
   replyingTo: {},
   botApproval: null,
   botBusy: null,
+  gifSearch: null,
 };
 
 export const useStore = create<State>(() => initial);

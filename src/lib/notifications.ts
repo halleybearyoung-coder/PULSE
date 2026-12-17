@@ -2,6 +2,7 @@
  * Desktop notifications through the browser's Notification API. They show while Pulse is open
  * in a tab, even a background one. (Alerts with the site fully closed would need a push server.)
  */
+import { isOnlyGif } from './gifs';
 import { isStandalone, serviceWorker } from './install';
 
 export interface NotifyPrefs {
@@ -135,6 +136,7 @@ export function listenForNotificationClicks(openChannel: (channelId: string) => 
 
 /** Turn Markdown-ish message text into a short plain preview. */
 export function preview(text: string): string {
+  if (isOnlyGif(text)) return 'sent a GIF';
   return text
     .replace(/\|\|[\s\S]*?\|\|/g, '(spoiler)')
     .replace(/[*_~`>#]/g, '')

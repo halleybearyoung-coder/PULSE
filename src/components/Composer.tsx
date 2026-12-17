@@ -1,4 +1,6 @@
 import { CirclePlus, FileText, Smile, X, Gem, ShieldCheck } from 'lucide-react';
+import { gifSearchEnabled } from '../lib/gifs';
+import { GifPicker } from './GifPicker';
 import { useEffect, useMemo, useRef, useState, type ClipboardEvent, type KeyboardEvent } from 'react';
 import { backend } from '../api/backend';
 import { COMMANDS, commandFits, type CommandInfo } from '../lib/commands';
@@ -35,6 +37,16 @@ export function Composer({ channelId }: { channelId: ID }) {
   const [text, setText] = useState(() => drafts.get(channelId) ?? '');
   const [uploads, setUploads] = useState<Upload[]>([]);
   const [emoji, setEmoji] = useState<{ x: number; y: number } | null>(null);
+  const [gif, setGif] = useState<{ x: number; y: number; q: string } | null>(null);
+  const gifBtn = useRef<HTMLButtonElement>(null);
+  // "/gif cats" opens the picker with that search.
+  const gifAsk = useStore((s) => (s.gifSearch?.channelId === channelId ? s.gifSearch : null));
+  useEffect(() => {
+    if (!gifAsk) return;
+    useStore.setState({ gifSearch: null });
+    const r = gifBtn.current?.getBoundingClientRect();
+    if (r) setGif({ x: r.right, y: r.top - 8, q: gifAsk.q });
+  }, [gifAsk]);
   const [mentionIdx, setMentionIdx] = useState(0);
   const [slashIdx, setSlashIdx] = useState(0);
   const approval = useStore((s) => (s.botApproval?.channelId === channelId ? s.botApproval : null));
@@ -107,6 +119,9 @@ export function Composer({ channelId }: { channelId: ID }) {
     [slashQuery, server, channelId],
   );
   useEffect(() => setSlashIdx(0), [slashQuery]);
+  useEffect(() => {
+    document.querySelector('.command-row.active')?.scrollIntoView({ block: 'nearest' });
+  }, [slashIdx]);
 
   // Re-render while someone is typing so the indicator expires on time.
   const [, tick] = useState(0);
@@ -359,6 +374,20 @@ export function Composer({ channelId }: { channelId: ID }) {
             onKeyDown={onKeyDown}
             onPaste={onPaste}
           />
+          {gifSearchEnabled() && (
+            <button
+              ref={gifBtn}
+              className="composer-btn gif-btn"
+              aria-label="GIFs"
+              data-tip="GIFs"
+              onClick={(e) => {
+                const r = e.currentTarget.getBoundingClientRect();
+                setGif({ x: r.right, y: r.top - 8, q: '' });
+              }}
+            >
+              GIF
+            </button>
+          )}
           <button
             className="composer-btn"
             aria-label="Emoji"
@@ -406,6 +435,18 @@ export function Composer({ channelId }: { channelId: ID }) {
           </>
         )}
       </div>
+      {gif && (
+        <GifPicker
+          x={gif.x}
+          y={gif.y}
+          initial={gif.q}
+          onClose={() => setGif(null)}
+          onPick={(g) => {
+            setGif(null);
+            void sendMessage(channelId, g.url);
+          }}
+        />
+      )}
       {emoji && (
         <EmojiPicker
           x={emoji.x}

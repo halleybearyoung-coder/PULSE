@@ -108,19 +108,37 @@ export function DiscoverView() {
 
         <section id="discover-fun" className="discover-section">
           <h2>Fun in chats</h2>
-          <p className="muted">Type these in any server or direct message.</p>
+          <p className="muted">Type these in any server or direct message. Type / to see them all.</p>
           <div className="discover-commands">
+            <Cmd name="/gif" example="/gif happy dance">
+              Search for a GIF to send. Or use the GIF button next to the emoji button.
+            </Cmd>
             <Cmd name="/poll" example="/poll Best pizza? | Pepperoni | Cheese | Pineapple">
               A poll everyone votes in by clicking.
             </Cmd>
             <Cmd name="/event" example="/event Movie night | Friday 8pm | General voice">
               People answer Going, Maybe or Can't go.
             </Cmd>
-            <Cmd name="/roll" example="/roll 2d6">
-              Roll dice for everyone to see.
+            <Cmd name="/trivia" example="/trivia">
+              A trivia question everyone can answer, with the answer hidden.
+            </Cmd>
+            <Cmd name="/roll" example="/roll 20  or  /roll 2d6">
+              Animated dice with 2 to 50 sides.
             </Cmd>
             <Cmd name="/flip" example="/flip">
-              Heads or tails.
+              An animated coin flip.
+            </Cmd>
+            <Cmd name="/8ball" example="/8ball will it snow tomorrow?">
+              Ask the magic 8-ball.
+            </Cmd>
+            <Cmd name="/rps" example="/rps rock">
+              Rock, paper, scissors against Pulse.
+            </Cmd>
+            <Cmd name="/choose" example="/choose pizza | tacos | sushi">
+              Can't decide? Pulse picks.
+            </Cmd>
+            <Cmd name="/ship" example="/ship @sam @alex">
+              How compatible are two people?
             </Cmd>
           </div>
         </section>

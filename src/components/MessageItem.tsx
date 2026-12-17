@@ -5,9 +5,12 @@ import { isJumbo, replaceShortcodes } from '../lib/emoji';
 import { cls, formatBytes, formatStamp, formatTime } from '../lib/format';
 import { renderMarkdown, type MdContext } from '../lib/markdown';
 import { cardEmoji, parseEvent, parsePoll, RSVP, type Poll, type PulseEvent } from '../lib/polls';
+import { flipText, parseFlip, parseRoll, rollText, type Roll } from '../lib/fun';
+import { gifLinks, isOnlyGif } from '../lib/gifs';
+import { isBotChannel } from '../lib/pulseBot';
 import { PREMIUM_NAME } from '../lib/premium';
 import { sanitizeSuggestions } from '../lib/searchHtml';
-import { confirmAction, discardFailed, openModal, run, setReplyingTo, showProfile, toggleReaction, vote } from '../state/actions';
+import { confirmAction, discardFailed, openModal, run, sendMessage, setReplyingTo, showProfile, toggleReaction, vote } from '../state/actions';
 import { mentionsMe, useStore, type UIMessage } from '../state/store';
 import type { Attachment, SearchInfo, User } from '../types';
 import { EmojiPicker } from './EmojiPicker';
@@ -81,6 +84,11 @@ export const MessageItem = memo(function MessageItem({
   const highlighted = !isMine && (mentionsMe(m.content, me) || replyTo?.authorId === me.id);
   const jumbo = isJumbo(m.content);
   const card = useMemo(() => parsePoll(m.content) ?? parseEvent(m.content), [m.content]);
+  const roll = useMemo(() => parseRoll(m.content), [m.content]);
+  const flip = useMemo(() => parseFlip(m.content), [m.content]);
+  const gifs = useMemo(() => (card || roll || flip ? [] : gifLinks(m.content)), [m.content, card, roll, flip]);
+  const fresh = useFreshAnimation(m, !!(roll || flip));
+  const canAgain = !local && !m.pending && !m.failed && !isBotChannel(m.channelId);
   // A poll's votes (an event's RSVPs) show on the card, not as loose reactions.
   const reactions = card ? m.reactions.filter((r) => !cardEmoji(card).includes(r.emoji)) : m.reactions;
 
@@ -159,8 +167,12 @@ export const MessageItem = memo(function MessageItem({
             <EditBox message={m} onDone={() => setEditing(false)} />
           ) : card ? (
             <VoteCard card={card} message={m} md={md} disabled={!!m.pending || !!m.failed || local} />
+          ) : roll ? (
+            <DiceCard roll={roll} fresh={fresh} again={canAgain ? () => void sendMessage(m.channelId, rollText(roll.rolls.length, roll.sides)) : undefined} />
+          ) : flip ? (
+            <CoinCard side={flip} fresh={fresh} again={canAgain ? () => void sendMessage(m.channelId, flipText()) : undefined} />
           ) : (
-            m.content && (
+            m.content && !isOnlyGif(m.content) && (
               <div className={cls('msg-content', jumbo && 'jumbo')}>
                 {renderMarkdown(m.content, md)}
                 {m.editedAt && (
@@ -171,6 +183,17 @@ export const MessageItem = memo(function MessageItem({
                 )}
               </div>
             )
+          )}
+          {gifs.length > 0 && !editing && (
+            <div className="gif-embeds">
+              {gifs.map((u) =>
+                /\.mp4$/i.test(u) ? (
+                  <video key={u} className="gif-embed" src={u} autoPlay loop muted playsInline />
+                ) : (
+                  <img key={u} className="gif-embed" src={u} alt="GIF" loading="lazy" onClick={() => openModal({ kind: 'image', url: u })} />
+                ),
+              )}
+            </div>
           )}
           {m.search && <SearchSources search={m.search} />}
           {m.attachments.length > 0 && (
@@ -264,6 +287,137 @@ export const MessageItem = memo(function MessageItem({
   );
 });
 
+/** Dice and coin animations play once, for messages that just arrived (not when scrolling back). */
+const played = new Set<string>();
+function useFreshAnimation(m: UIMessage, enabled: boolean): boolean {
+  const [fresh] = useState(() => {
+    const key = m.nonce || m.id;
+    if (!enabled || played.has(key) || Date.now() - m.createdAt > 8000 || matchMedia('(prefers-reduced-motion: reduce)').matches) return false;
+    played.add(key);
+    return true;
+  });
+  return fresh;
+}
+
+const PIPS: Record<number, number[]> = { 1: [4], 2: [0, 8], 3: [0, 4, 8], 4: [0, 2, 6, 8], 5: [0, 2, 4, 6, 8], 6: [0, 2, 3, 5, 6, 8] };
+
+function Die({ n, sides, i }: { n: number; sides: number; i: number }) {
+  const style = { animationDelay: `${-i * 70}ms` };
+  if (sides === 6)
+    return (
+      <div className="die d6" style={style} aria-label={String(n)}>
+        {Array.from({ length: 9 }, (_, k) => (
+          <span key={k} className={PIPS[n]?.includes(k) ? 'pip' : undefined} />
+        ))}
+      </div>
+    );
+  return (
+    <div className="die numbered" style={style}>
+      <span>{n}</span>
+      <small>d{sides}</small>
+    </div>
+  );
+}
+
+function DiceCard({ roll, fresh, again }: { roll: Roll; fresh: boolean; again?: () => void }) {
+  const [faces, setFaces] = useState(() => (fresh ? roll.rolls.map(() => 1) : roll.rolls));
+  const [rolling, setRolling] = useState(fresh);
+  useEffect(() => {
+    if (!fresh) return;
+    const spin = setInterval(() => setFaces(roll.rolls.map(() => 1 + Math.floor(Math.random() * roll.sides))), 90);
+    const stop = setTimeout(() => {
+      clearInterval(spin);
+      setFaces(roll.rolls);
+      setRolling(false);
+    }, 1200);
+    return () => {
+      clearInterval(spin);
+      clearTimeout(stop);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  return (
+    <div className={cls('fun-card', rolling && 'rolling')}>
+      <div className="dice-row">
+        {faces.map((n, i) => (
+          <Die key={i} n={n} sides={roll.sides} i={i} />
+        ))}
+      </div>
+      <div className="fun-result">
+        {rolling ? (
+          'Rolling…'
+        ) : (
+          <>
+            🎲 rolled <b>{roll.total}</b>
+            {roll.rolls.length > 1 && <span className="muted"> ({roll.rolls.join(' + ')})</span>}
+          </>
+        )}
+      </div>
+      <div className="fun-foot">
+        <span>
+          {roll.rolls.length > 1 ? `${roll.rolls.length} dice, ` : ''}
+          {roll.sides} sides
+        </span>
+        {again && !rolling && (
+          <button className="link small" onClick={again}>
+            Roll again
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function CoinCard({ side, fresh, again }: { side: 'heads' | 'tails'; fresh: boolean; again?: () => void }) {
+  const [flipping, setFlipping] = useState(fresh);
+  useEffect(() => {
+    if (!fresh) return;
+    const t = setTimeout(() => setFlipping(false), 1300);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  return (
+    <div className="fun-card">
+      <div className="coin-stage">
+        <div className={cls('coin', side, fresh && 'flip')}>
+          <div className="coin-face heads">H</div>
+          <div className="coin-face tails">T</div>
+        </div>
+      </div>
+      <div className="fun-result">
+        {flipping ? (
+          'Flipping…'
+        ) : (
+          <>
+            🪙 flipped <b>{side === 'heads' ? 'Heads' : 'Tails'}</b>
+          </>
+        )}
+      </div>
+      {again && !flipping && (
+        <div className="fun-foot">
+          <span />
+          <button className="link small" onClick={again}>
+            Flip again
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function RevealAnswer({ answer }: { answer: string }) {
+  const [open, setOpen] = useState(false);
+  return open ? (
+    <div className="trivia-answer">
+      Answer: <b>{answer}</b>
+    </div>
+  ) : (
+    <button className="link small trivia-reveal" onClick={() => setOpen(true)}>
+      Show the answer
+    </button>
+  );
+}
+
 /** Under a bot reply that used Google Search: its sources, and Google's search suggestions. */
 function SearchSources({ search }: { search: SearchInfo }) {
   return (
@@ -307,12 +461,13 @@ function VoteCard({ card, message: m, md, disabled }: { card: Poll | PulseEvent;
   if (card.kind === 'poll') {
     const total = new Set(choices.flatMap(votes)).size;
     const voted = choices.some((e) => votes(e).includes(me.id));
+    const trivia = card.answer ? /^Trivia \((.+?)\): ([\s\S]+)$/.exec(card.question) : null;
     return (
-      <div className="vote-card">
+      <div className={cls('vote-card', card.answer && 'trivia')}>
         <div className="vote-kind">
-          <BarChart3 size={14} /> Poll
+          <BarChart3 size={14} /> {card.answer ? `Trivia${trivia ? ` · ${trivia[1]}` : ''}` : 'Poll'}
         </div>
-        <div className="vote-title">{card.question}</div>
+        <div className="vote-title">{trivia ? trivia[2] : card.question}</div>
         <div className="poll-options">
           {card.options.map((o) => {
             const ids = votes(o.emoji);
@@ -334,6 +489,7 @@ function VoteCard({ card, message: m, md, disabled }: { card: Poll | PulseEvent;
         <div className="vote-foot">
           {total} {total === 1 ? 'vote' : 'votes'} · {voted ? 'Click your answer again to take your vote back' : 'Pick one to see the results'}
         </div>
+        {card.answer && <RevealAnswer answer={card.answer} />}
       </div>
     );
   }

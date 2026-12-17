@@ -22,6 +22,8 @@ export interface Poll {
   kind: 'poll';
   question: string;
   options: { emoji: string; text: string }[];
+  /** Trivia: the right answer, hidden until someone reveals it. */
+  answer?: string;
 }
 export interface PulseEvent {
   kind: 'event';
@@ -33,13 +35,13 @@ export interface PulseEvent {
 
 const oneLine = (s: string, max: number) => s.replace(/\s+/g, ' ').replace(/\*\*/g, '').trim().slice(0, max);
 
-export function formatPoll(question: string, options: string[]): string {
+export function formatPoll(question: string, options: string[], answer?: string): string {
   const q = oneLine(question, 200);
   const opts = options.map((o) => oneLine(o, 80)).filter(Boolean);
   if (!q) throw new Error('Give the poll a question.');
   if (opts.length < 2) throw new Error('A poll needs at least 2 options.');
   if (opts.length > NUMBER_EMOJI.length) throw new Error(`A poll can have at most ${NUMBER_EMOJI.length} options.`);
-  return [`📊 **Poll: ${q}**`, ...opts.map((o, i) => `${NUMBER_EMOJI[i]} ${o}`)].join('\n');
+  return [`📊 **Poll: ${q}**`, ...opts.map((o, i) => `${NUMBER_EMOJI[i]} ${o}`), ...(answer ? [`||Answer: ${oneLine(answer, 80).replace(/\|/g, '/')}||`] : [])].join('\n');
 }
 
 export function formatEvent(input: { title: string; when: string; where?: string; details?: string }): string {
@@ -57,12 +59,13 @@ export function parsePoll(content: string): Poll | null {
   const head = /^📊 \*\*Poll: (.+)\*\*$/.exec(lines[0] ?? '');
   if (!head) return null;
   const options: Poll['options'] = [];
-  for (const line of lines.slice(1)) {
+  const answer = /^\|\|Answer: (.+)\|\|$/.exec(lines[lines.length - 1] ?? '')?.[1];
+  for (const line of lines.slice(1, answer ? -1 : undefined)) {
     const i = options.length;
     if (i >= NUMBER_EMOJI.length || !line.startsWith(`${NUMBER_EMOJI[i]} `)) return null;
     options.push({ emoji: NUMBER_EMOJI[i], text: line.slice(NUMBER_EMOJI[i].length + 1).trim() });
   }
-  return options.length >= 2 ? { kind: 'poll', question: head[1], options } : null;
+  return options.length >= 2 ? { kind: 'poll', question: head[1], options, ...(answer && { answer }) } : null;
 }
 
 export function parseEvent(content: string): PulseEvent | null {
