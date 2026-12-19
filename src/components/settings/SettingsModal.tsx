@@ -1,6 +1,6 @@
 import { Check, Copy, Gem, KeyRound, Lock, LogOut, Mic, Sparkles, Video, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { backend, demoAuth } from '../../api/backend';
+import { backend, demoAuth, type PasskeyTools } from '../../api/backend';
 import { callManager, camConstraints, getAvPrefs, micConstraints, setAvPrefs, type AvPrefs } from '../../calls/CallManager';
 import { cls, formatShortDate } from '../../lib/format';
 import { limitsFor, PLANS, PREMIUM_NAME, validateUsername } from '../../lib/premium';
@@ -11,6 +11,7 @@ import { ImagePicker } from '../modals/Modals';
 import { ProfileBody } from '../ProfileCard';
 import { Avatar, Field, LilaMark, Spinner } from '../ui';
 import { isLila, LILA_NAME, LILA_PERKS, setLilaTheme, useLilaThemePref } from '../../lib/lila';
+import { formatPasskey } from '../../lib/passkey';
 import { DeveloperTab } from './DeveloperTab';
 import { NotificationsTab } from './NotificationsTab';
 import { ASTEROID_URL } from '../DiscoverView';
@@ -182,6 +183,7 @@ function AccountTab({ me, onEditProfile }: { me: Me; onEditProfile: () => void }
         </div>
       </div>
       <p className="muted small">Member since {formatShortDate(me.createdAt)}</p>
+      {backend.passkey && <PasskeyBox tools={backend.passkey} me={me} />}
       {backend.kind === 'firebase' && (
         <div className="hint-box">
           <b>Your user ID</b>
@@ -197,6 +199,98 @@ function AccountTab({ me, onEditProfile }: { me: Me; onEditProfile: () => void }
         </div>
       )}
     </>
+  );
+}
+
+// ── Passkey ───────────────────────────────────────────
+
+/** Your passkey: hidden until you ask, copy it, let it sign you in, or make a new one. */
+function PasskeyBox({ tools, me }: { tools: PasskeyTools; me: Me }) {
+  const [info, setInfo] = useState<{ passkey: string; canSignIn: boolean } | null>(null);
+  const [show, setShow] = useState(false);
+  const [password, setPassword] = useState('');
+  const [busy, setBusy] = useState(false);
+  const load = () => run(() => tools.get()).then((r) => r && setInfo(r));
+  useEffect(() => {
+    void load();
+  }, []);
+
+  const turnOn = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    const ok = await run(async () => {
+      await tools.turnOn(password);
+      return true;
+    }, 'Your passkey can sign you in now');
+    setBusy(false);
+    if (ok) {
+      setPassword('');
+      void load();
+    }
+  };
+
+  const regenerate = () =>
+    confirmAction({
+      title: 'Make a new passkey?',
+      body: 'Your current passkey will stop working right away.',
+      confirmLabel: 'Make a new one',
+      onConfirm: async () => {
+        const fresh = await run(() => tools.regenerate(), 'New passkey made');
+        if (fresh) {
+          setShow(true);
+          void load();
+        }
+      },
+    });
+
+  return (
+    <div className="hint-box passkey-box">
+      <b>
+        <KeyRound size={15} /> Your passkey
+      </b>
+      <span className="muted small">
+        Works instead of your password on the sign-in screen ("Use your passkey"). Only you can see it. Keep it secret: anyone who has it can get into your account.
+      </span>
+      {!info ? (
+        <Spinner size={16} />
+      ) : (
+        <>
+          <div className="row gap">
+            <code className="grow passkey-code">{show ? formatPasskey(info.passkey) : '•••••-•••••-•••••-•••••'}</code>
+            <button className="btn secondary small" onClick={() => setShow(!show)}>
+              {show ? 'Hide' : 'Show'}
+            </button>
+            <button className="btn secondary small" onClick={() => navigator.clipboard.writeText(formatPasskey(info.passkey)).then(() => toast('Passkey copied', 'success'), () => {})}>
+              <Copy size={14} /> Copy
+            </button>
+          </div>
+          {info.canSignIn ? (
+            <span className="ok small">
+              <Check size={14} /> Ready to sign you in.
+            </span>
+          ) : me.needsPassword ? (
+            <span className="muted small">Add a password to your account first, then your passkey can sign you in.</span>
+          ) : (
+            <form className="row gap" onSubmit={turnOn}>
+              <input
+                className="input grow"
+                type="password"
+                autoComplete="current-password"
+                placeholder="Type your password once to turn it on"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+              />
+              <button className="btn primary small" disabled={busy || !password}>
+                {busy ? <Spinner size={14} /> : 'Turn on'}
+              </button>
+            </form>
+          )}
+          <button className="link small passkey-new" onClick={regenerate}>
+            Make a new passkey
+          </button>
+        </>
+      )}
+    </div>
   );
 }
 

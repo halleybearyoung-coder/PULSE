@@ -26,6 +26,8 @@ import {
   signInWithEmailAndPassword,
   sendPasswordResetEmail,
   updatePassword,
+  reauthenticateWithCredential,
+  EmailAuthProvider,
   getRedirectResult,
   signOut as fbSignOut,
   type Auth,
@@ -86,6 +88,7 @@ import { compressImage, imageSize } from '../../lib/image';
 import { parseInviteCode } from '../../lib/invite';
 import { limitsFor, PLANS, PREMIUM_NAME, validateUsername } from '../../lib/premium';
 import { isLila, LILA_NAME } from '../../lib/lila';
+import { makePasskey, normalizePasskey, openPassword, PASSKEY_LENGTH, passkeyLoginId, sealPassword, type SealedPassword } from '../../lib/passkey';
 import { inlineUpload } from '../../lib/uploads';
 import type {
   AccessCode,
@@ -332,6 +335,8 @@ export class FirebaseBackend implements Backend {
   private reads = new Map<ID, number>();
   /** When read tracking started for you; DMs with nothing saved count from here. */
   private readBase = 0;
+  /** The password you just typed (never saved as is): it gets locked with your passkey once you're in. */
+  private pendingPassword: string | null = null;
   private connRef: DatabaseReference | null = null;
   private wasConnected = false;
 
@@ -546,6 +551,7 @@ export class FirebaseBackend implements Backend {
     }
     this.stop();
     this.uid = null;
+    this.pendingPassword = null;
     if (!this.setupProblem) await fbSignOut(this.auth);
   }
 
@@ -780,6 +786,7 @@ export class FirebaseBackend implements Backend {
 
     await this.addBotChats(uid);
     if (gen !== this.gen) return;
+    void this.ensurePasskey(uid).catch((err) => console.warn('[firebase] passkey', err));
     this.trackConnection(uid);
     for (const c of this.channels.values()) this.watchChannel(c);
     this.listenInbox(uid);
@@ -1890,6 +1897,8 @@ export class FirebaseBackend implements Backend {
     // email credential is refused because the Google account already owns the email).
     await this.guard(() => updatePassword(u, password));
     await u.reload().catch(() => {});
+    this.pendingPassword = password;
+    if (this.uid) void this.ensurePasskey(this.uid).catch(() => {});
     if (this.ready) this.out({ t: 'ME_UPDATE', d: this.me() });
   }
 
@@ -1897,13 +1906,41 @@ export class FirebaseBackend implements Backend {
   async signInWithEmail(email: string, password: string) {
     if (this.setupProblem) throw new ApiError(this.setupProblem);
     const cred = await this.guard(() => signInWithEmailAndPassword(this.auth, email.trim(), password));
+    this.pendingPassword = password; // keeps passkey sign-in working after a password change
     this.uid = cred.user.uid;
+  }
+
+  async signInWithPasskey(raw: string) {
+    if (this.setupProblem) throw new ApiError(this.setupProblem);
+    const passkey = normalizePasskey(raw);
+    if (passkey.length !== PASSKEY_LENGTH) throw new ApiError(`Passkeys are ${PASSKEY_LENGTH} letters and numbers.`);
+    const wrong = "That passkey doesn't work. Check for typos, or sign in with your password.";
+    const snap = await getDoc(doc(this.fs, 'passkeyLogins', await passkeyLoginId(passkey))).catch(() => null);
+    if (!snap?.exists()) throw new ApiError(wrong);
+    const d = snap.data();
+    let password: string;
+    try {
+      password = await openPassword(passkey, { salt: text(d.salt), iv: text(d.iv), ct: text(d.ct) });
+    } catch {
+      throw new ApiError(wrong);
+    }
+    try {
+      const cred = await signInWithEmailAndPassword(this.auth, text(d.email), password);
+      this.uid = cred.user.uid;
+    } catch (err) {
+      const code = (err as { code?: string }).code ?? '';
+      if (/wrong-password|invalid-credential|invalid-login/.test(code)) {
+        throw new ApiError('Your password changed after this passkey was set up. Sign in with your password once, and your passkey works again.');
+      }
+      throw friendlyFirebaseError(err);
+    }
   }
 
   async signUpWithEmail(email: string, password: string) {
     if (this.setupProblem) throw new ApiError(this.setupProblem);
     if (password.length < 8) throw new ApiError('Use at least 8 characters for your password.');
     const cred = await this.guard(() => createUserWithEmailAndPassword(this.auth, email.trim(), password));
+    this.pendingPassword = password;
     this.uid = cred.user.uid;
   }
 
@@ -1911,6 +1948,85 @@ export class FirebaseBackend implements Backend {
     if (!email.trim()) throw new ApiError('Type your email address first.');
     await this.guard(() => sendPasswordResetEmail(this.auth, email.trim()));
   }
+
+  // ── passkey (20 letters and numbers that work instead of your password) ──
+
+  private passkeyRef(uid: ID) {
+    return doc(this.fs, 'userPrivate', uid, 'secrets', 'passkey');
+  }
+
+  /** Every account gets a passkey. Once we know your password, the passkey can sign you in. */
+  private async ensurePasskey(uid: ID) {
+    const snap = await getDoc(this.passkeyRef(uid));
+    let passkey = snap.exists() ? text(snap.data().passkey) : '';
+    if (!passkey) {
+      passkey = makePasskey();
+      await setDoc(this.passkeyRef(uid), { passkey, loginId: await passkeyLoginId(passkey), createdAt: Date.now() });
+    }
+    const password = this.pendingPassword;
+    this.pendingPassword = null;
+    if (password && this.uid === uid) await this.lockPassword(uid, passkey, password);
+  }
+
+  private async lockPassword(uid: ID, passkey: string, password: string) {
+    const email = this.auth.currentUser?.email;
+    if (!email) return;
+    const sealed: SealedPassword = await sealPassword(passkey, password);
+    await setDoc(doc(this.fs, 'passkeyLogins', await passkeyLoginId(passkey)), { uid, email, ...sealed, v: 1, updatedAt: Date.now() });
+  }
+
+  readonly passkey = {
+    /** Your passkey, and whether it can sign you in yet. */
+    get: async (): Promise<{ passkey: string; canSignIn: boolean }> => {
+      const uid = this.requireUid();
+      let snap = await this.guard(() => getDoc(this.passkeyRef(uid)));
+      if (!snap.exists()) {
+        await this.ensurePasskey(uid);
+        snap = await getDoc(this.passkeyRef(uid));
+      }
+      const d = snap.data() ?? {};
+      const login = await getDoc(doc(this.fs, 'passkeyLogins', text(d.loginId))).catch(() => null);
+      return { passkey: text(d.passkey), canSignIn: !!login?.exists() && login.data().uid === uid };
+    },
+
+    /** Type your password once so the passkey can sign you in. */
+    turnOn: async (password: string) => {
+      const uid = this.requireUid();
+      const u = this.auth.currentUser;
+      if (!u?.email) throw new ApiError('Your account has no email address, so a passkey can\'t sign you in.');
+      if (!(u.providerData ?? []).some((p) => p.providerId === 'password')) throw new ApiError('Add a password to your account first (Settings → My Account).');
+      try {
+        await reauthenticateWithCredential(u, EmailAuthProvider.credential(u.email, password));
+      } catch {
+        throw new ApiError("That isn't your password.");
+      }
+      const { passkey } = await this.passkey.get();
+      await this.guard(() => this.lockPassword(uid, passkey, password));
+    },
+
+    /** A brand new passkey. The old one stops working right away. */
+    regenerate: async (): Promise<string> => {
+      const uid = this.requireUid();
+      const old = await this.guard(() => getDoc(this.passkeyRef(uid)));
+      const oldKey = old.exists() ? text(old.data().passkey) : '';
+      const oldId = old.exists() ? text(old.data().loginId) : '';
+      // Carry the sign-in over: unlock your password with the old passkey, lock it with the new one.
+      let password: string | null = null;
+      if (oldKey && oldId) {
+        const login = await getDoc(doc(this.fs, 'passkeyLogins', oldId)).catch(() => null);
+        if (login?.exists() && login.data().uid === uid) {
+          const d = login.data();
+          password = await openPassword(oldKey, { salt: text(d.salt), iv: text(d.iv), ct: text(d.ct) }).catch(() => null);
+        }
+        await deleteDoc(doc(this.fs, 'passkeyLogins', oldId)).catch(() => {});
+      }
+      const passkey = makePasskey();
+      const loginId = await passkeyLoginId(passkey);
+      await this.guard(() => setDoc(this.passkeyRef(uid), { passkey, loginId, createdAt: Date.now() }));
+      if (password) await this.lockPassword(uid, passkey, password);
+      return passkey;
+    },
+  };
 
   // ── Surge codes ───────────────────────────────────────
 

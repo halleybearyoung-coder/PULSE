@@ -167,6 +167,35 @@ service cloud.firestore {
           && request.resource.data.keys().hasOnly(['at'])
           && request.resource.data.at is int;
       }
+
+      // Your passkey (20 letters and numbers, made by the app). Only you can see or change it.
+      match /secrets/{name} {
+        allow read, delete: if signedIn() && me() == uid;
+        allow create, update: if signedIn() && me() == uid && name == 'passkey'
+          && request.resource.data.keys().hasOnly(['passkey', 'loginId', 'createdAt'])
+          && request.resource.data.passkey is string && request.resource.data.passkey.matches('^[A-Z0-9]{20}$')
+          && request.resource.data.loginId is string && request.resource.data.loginId.matches('^[a-f0-9]{64}$')
+          && request.resource.data.createdAt is int;
+      }
+    }
+
+    // Passkey sign-in. The id is a hash of the passkey, so only someone who has the passkey can
+    // find the doc (listing is off), and the password inside is locked with the passkey itself
+    // (AES-GCM, key from PBKDF2), so the doc is useless without it.
+    match /passkeyLogins/{id} {
+      allow get: if id.matches('^[a-f0-9]{64}$');
+      allow list: if false;
+      allow delete: if signedIn() && resource.data.uid == me();
+      allow create, update: if signedIn() && id.matches('^[a-f0-9]{64}$')
+        && (resource == null || resource.data.uid == me())
+        && request.resource.data.keys().hasOnly(['uid', 'email', 'salt', 'iv', 'ct', 'v', 'updatedAt'])
+        && request.resource.data.uid == me()
+        && request.resource.data.email == request.auth.token.get('email', '')
+        && textOf(request.resource.data.salt, 8, 64)
+        && textOf(request.resource.data.iv, 8, 64)
+        && textOf(request.resource.data.ct, 8, 6000)
+        && request.resource.data.v == 1
+        && request.resource.data.updatedAt is int;
     }
 
     // ── developer: admins, Surge codes ───────────────────

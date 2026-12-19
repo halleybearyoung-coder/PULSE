@@ -49,6 +49,10 @@ export interface Backend {
   signInWithEmail?(email: string, password: string): Promise<void>;
   signUpWithEmail?(email: string, password: string): Promise<void>;
   sendPasswordReset?(email: string): Promise<void>;
+  /** Sign in with your passkey (20 letters and numbers) instead of email + password (Firebase). */
+  signInWithPasskey?(passkey: string): Promise<void>;
+  /** Your passkey: see it, let it sign you in, or make a new one (Firebase). */
+  readonly passkey?: PasskeyTools;
   /** Add a password to a Google-only account so it can also sign in with email + password. */
   setPassword?(password: string): Promise<void>;
   /** Turn a Surge code from the developer into premium. */
@@ -185,4 +189,12 @@ export interface ReadState {
   unreadCounts(): Promise<Record<ID, number>>;
   /** You've seen this DM up to its newest message (sent at `newest`). */
   markRead(channelId: ID, newest: number): void;
+}
+
+export interface PasskeyTools {
+  get(): Promise<{ passkey: string; canSignIn: boolean }>;
+  /** Type your password once so the passkey can sign you in. */
+  turnOn(password: string): Promise<void>;
+  /** A brand new passkey; the old one stops working. */
+  regenerate(): Promise<string>;
 }

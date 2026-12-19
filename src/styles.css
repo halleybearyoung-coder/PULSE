@@ -130,6 +130,11 @@ h2 .verified-mark, h3 .verified-mark { vertical-align: -1px; }
 .lila-perks li svg { color: #ff5a5f; flex-shrink: 0; }
 .lila-only { margin-left: auto; font-size: 11px; font-weight: 700; color: #ff8a8f; background: rgba(224, 38, 47, 0.14); padding: 2px 8px; border-radius: 10px; white-space: nowrap; }
 .code-row .code-lila { color: #ff5a5f; font-weight: 600; }
+.passkey-box { display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; }
+.passkey-box > b { display: flex; align-items: center; gap: 6px; }
+.passkey-code { font-family: var(--mono); letter-spacing: 0.06em; padding: 8px 10px; background: var(--bg-rail); border-radius: 6px; }
+.passkey-box .ok { display: inline-flex; align-items: center; gap: 4px; color: var(--success); }
+.passkey-new { align-self: flex-start; }
 
 :root[data-theme='lila'] {
   --bg-rail: #100809;
