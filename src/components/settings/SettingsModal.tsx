@@ -9,7 +9,8 @@ import { toast, useStore, type SettingsTab } from '../../state/store';
 import type { Me, PremiumPlan, ProfilePatch, User } from '../../types';
 import { ImagePicker } from '../modals/Modals';
 import { ProfileBody } from '../ProfileCard';
-import { Avatar, Field, Spinner } from '../ui';
+import { Avatar, Field, LilaMark, Spinner } from '../ui';
+import { isLila, LILA_NAME, LILA_PERKS, setLilaTheme, useLilaThemePref } from '../../lib/lila';
 import { DeveloperTab } from './DeveloperTab';
 import { NotificationsTab } from './NotificationsTab';
 import { ASTEROID_URL } from '../DiscoverView';
@@ -48,7 +49,13 @@ export function SettingsModal({ initialTab }: { initialTab?: SettingsTab }) {
             { id: 'profile', label: 'Profiles' },
           ],
         },
-        { title: 'Billing', items: [{ id: 'premium', label: PREMIUM_NAME, icon: <Gem size={16} className="premium-icon" /> }] },
+        {
+          title: 'Perks',
+          items: [
+            { id: 'premium', label: PREMIUM_NAME, icon: <Gem size={16} className="premium-icon" /> },
+            ...(backend.redeemCode ? [{ id: 'lila' as const, label: LILA_NAME, icon: <LilaMark user={{ lilaSince: 1 }} size={15} /> }] : []),
+          ],
+        },
         {
           title: 'App Settings',
           items: [{ id: 'voice', label: 'Voice & Video' }, { id: 'notifications', label: 'Notifications' }, ...(demo ? [{ id: 'demo' as const, label: 'Demo Data' }] : [])],
@@ -60,6 +67,7 @@ export function SettingsModal({ initialTab }: { initialTab?: SettingsTab }) {
       {tab === 'account' && <AccountTab me={me} onEditProfile={() => setTab('profile')} />}
       {tab === 'profile' && <ProfileTab me={me} onUpgrade={() => setTab('premium')} />}
       {tab === 'premium' && <PremiumTab me={me} />}
+      {tab === 'lila' && <LilaTab me={me} />}
       {tab === 'voice' && <VoiceTab />}
       {tab === 'notifications' && <NotificationsTab />}
       {tab === 'demo' && <DemoTab />}
@@ -195,7 +203,7 @@ function AccountTab({ me, onEditProfile }: { me: Me; onEditProfile: () => void }
 // ── Profile ───────────────────────────────────────────
 
 function ProfileTab({ me, onUpgrade }: { me: Me; onUpgrade: () => void }) {
-  const lim = limitsFor(me.premium);
+  const lim = limitsFor(me.premium, isLila(me));
   const initial = useMemo(
     () => ({
       displayName: me.displayName,
@@ -340,7 +348,7 @@ function PremiumLink({ onClick }: { onClick: () => void }) {
 
 // ── Premium ───────────────────────────────────────────
 
-function RedeemCode() {
+function RedeemCode({ lila }: { lila?: boolean }) {
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
   const submit = async (e: React.FormEvent) => {
@@ -350,13 +358,14 @@ function RedeemCode() {
     setBusy(false);
     if (r) {
       setCode('');
-      toast(`${r.tier === 'full' ? PREMIUM_NAME : `${PREMIUM_NAME} Basic`} is now on. Enjoy! ✨`, 'success');
+      if (r.tier === 'lila') toast(`You're a ${LILA_NAME} now. Enjoy your red checkmark!`, 'success');
+      else toast(`${r.tier === 'full' ? PREMIUM_NAME : `${PREMIUM_NAME} Basic`} is now on. Enjoy! ✨`, 'success');
     }
   };
   return (
     <form className="redeem" onSubmit={submit}>
       <label htmlFor="redeem-code">
-        <b>Have a code?</b> <span className="muted">Enter the code you got from the app's developer.</span>
+        <b>Have a code?</b> <span className="muted">Enter the code you got from the app's developer ({PREMIUM_NAME} or {LILA_NAME}).</span>
       </label>
       <div className="row gap">
         <input
@@ -368,11 +377,51 @@ function RedeemCode() {
           value={code}
           onChange={(e) => setCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''))}
         />
-        <button className="btn premium" disabled={busy || code.length < 9}>
+        <button className={cls('btn', lila ? 'lila' : 'premium')} disabled={busy || code.length < 9}>
           {busy ? <Spinner size={16} /> : 'Redeem'}
         </button>
       </div>
     </form>
+  );
+}
+
+// ── Lila Bringhurst ───────────────────────────────────
+
+function LilaTab({ me }: { me: Me }) {
+  const themeOn = useLilaThemePref();
+  const lila = isLila(me);
+  return (
+    <>
+      <div className="lila-hero">
+        <LilaMark user={{ lilaSince: 1 }} size={34} />
+        <h2>{LILA_NAME}</h2>
+        <p>A red checkmark, a red profile and a few small perks. Only the app's developer can give it out, with a one-time code.</p>
+        {lila && (
+          <div className="premium-current">
+            You're a <b>{LILA_NAME}</b> since {formatShortDate(me.lilaSince!)}
+          </div>
+        )}
+      </div>
+      {!lila && backend.redeemCode && <RedeemCode lila />}
+      <h3>Perks</h3>
+      <ul className="lila-perks">
+        {LILA_PERKS.map((p) => (
+          <li key={p.perk}>
+            <Check size={16} /> <span>{p.perk}</span>
+            {p.unique && <span className="lila-only">Not in {PREMIUM_NAME}</span>}
+          </li>
+        ))}
+      </ul>
+      {lila && (
+        <label className="toggle-row">
+          <span>
+            <b>Red app theme</b>
+            <small>Turns Pulse red on this device.</small>
+          </span>
+          <input type="checkbox" className="switch" checked={themeOn} onChange={(e) => setLilaTheme(e.target.checked)} />
+        </label>
+      )}
+    </>
   );
 }
 

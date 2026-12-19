@@ -3,9 +3,10 @@ import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { backend, type DevTools } from '../../api/backend';
 import { formatShortDate } from '../../lib/format';
 import { PLANS, PREMIUM_NAME } from '../../lib/premium';
+import { LILA_NAME } from '../../lib/lila';
 import { confirmAction, run, selectServer, closeModal } from '../../state/actions';
 import { toast, useStore } from '../../state/store';
-import type { AccessCode, ChatInvite, ID } from '../../types';
+import type { AccessCode, ChatInvite, CodeTier, ID } from '../../types';
 import { Field, Spinner } from '../ui';
 
 /** yyyy-mm-dd for <input type="date">, in local time. */
@@ -56,7 +57,7 @@ export function DeveloperTab() {
 
 function SurgeCodes({ dev }: { dev: DevTools }) {
   const users = useStore((s) => s.users);
-  const [tier, setTier] = useState<'basic' | 'full'>('full');
+  const [tier, setTier] = useState<CodeTier>('full');
   const [count, setCount] = useState(1);
   const [length, setLength] = useState(10);
   const [expires, setExpires] = useState(dateInput(30));
@@ -95,17 +96,20 @@ function SurgeCodes({ dev }: { dev: DevTools }) {
   return (
     <section>
       <h3>
-        <Sparkles size={16} /> {PREMIUM_NAME} codes
+        <Sparkles size={16} /> {PREMIUM_NAME} and {LILA_NAME} codes
       </h3>
-      <p className="muted small">Each code gives one person {PREMIUM_NAME}. They enter it in Settings → {PREMIUM_NAME}.</p>
+      <p className="muted small">
+        Each code works once and gives one person {PREMIUM_NAME} or {LILA_NAME}. They enter it in Settings → {PREMIUM_NAME} or Settings → {LILA_NAME}.
+      </p>
       <form className="dev-grid" onSubmit={generate}>
         <Field label="Plan">
-          <select id="code-tier" className="input" value={tier} onChange={(e) => setTier(e.target.value as 'basic' | 'full')}>
+          <select id="code-tier" className="input" value={tier} onChange={(e) => setTier(e.target.value as CodeTier)}>
             {PLANS.map((p) => (
               <option key={p.tier} value={p.tier}>
                 {p.name}
               </option>
             ))}
+            <option value="lila">{LILA_NAME} (red checkmark)</option>
           </select>
         </Field>
         <Field label="Expires">
@@ -142,7 +146,7 @@ function SurgeCodes({ dev }: { dev: DevTools }) {
           {codes.map((c) => (
             <div key={c.code} className="code-row">
               <code>{c.code}</code>
-              <span>{c.tier === 'full' ? PREMIUM_NAME : `${PREMIUM_NAME} Basic`}</span>
+              <span className={c.tier === 'lila' ? 'code-lila' : undefined}>{codeTierName(c.tier)}</span>
               <span className="muted">until {formatShortDate(c.expiresAt)}</span>
               <span className="muted">{c.allowedUids.length ? `for ${c.allowedUids.map((u) => users[u]?.username ?? '?').join(', ')}` : 'anyone'}</span>
               <span className={status(c) === 'Unused' ? 'ok' : 'muted'}>{status(c)}</span>
@@ -175,6 +179,10 @@ function SurgeCodes({ dev }: { dev: DevTools }) {
       )}
     </section>
   );
+}
+
+function codeTierName(t: CodeTier): string {
+  return t === 'lila' ? LILA_NAME : t === 'full' ? PREMIUM_NAME : `${PREMIUM_NAME} Basic`;
 }
 
 function FreshCodes({ codes }: { codes: string[] }) {

@@ -1,4 +1,5 @@
 import type { PremiumPlan, PremiumTier } from '../types';
+import { LILA_MESSAGE_LENGTH } from './lila';
 
 /** Rename your premium tier here — it is used everywhere in the UI. */
 export const PREMIUM_NAME = 'Surge';
@@ -34,8 +35,14 @@ export interface Limits {
   hdStream: boolean;
 }
 
-/** The server must enforce these too — the client check is only for UX. */
-export function limitsFor(tier: PremiumTier): Limits {
+/** The server must enforce these too — the client check is only for UX. `lila`: a Lila Bringhurst. */
+export function limitsFor(tier: PremiumTier, lila = false): Limits {
+  const lim = surgeLimits(tier);
+  if (!lila) return lim;
+  return { ...lim, maxMessageLength: Math.max(lim.maxMessageLength, LILA_MESSAGE_LENGTH), animatedAvatar: true };
+}
+
+function surgeLimits(tier: PremiumTier): Limits {
   switch (tier) {
     case 'full':
       return { maxMessageLength: 4000, maxUploadBytes: 500 << 20, animatedAvatar: true, banner: true, profileTheme: true, hdStream: true };

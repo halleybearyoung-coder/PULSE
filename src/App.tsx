@@ -7,6 +7,7 @@ import { VoiceRoom } from './components/CallStage';
 import { ChatView, EmptyMain } from './components/ChatView';
 import { DiscoverSidebar, DiscoverView } from './components/DiscoverView';
 import { DownloadPage, isDownloadPage } from './components/GetApp';
+import { useLilaTheme } from './lib/lila';
 import { FriendsView } from './components/FriendsView';
 import { IncomingCall } from './components/IncomingCall';
 import { ModalHost } from './components/modals/Modals';
@@ -25,6 +26,7 @@ const downloadPage = isDownloadPage();
 export default function App() {
   const auth = useStore((s) => s.auth);
   const me = useStore((s) => s.me);
+  useLilaTheme(auth === 'ready' ? me : null);
 
   useEffect(() => {
     if (booted) return; // StrictMode runs effects twice in dev

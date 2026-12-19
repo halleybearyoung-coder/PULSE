@@ -85,6 +85,7 @@ import { botText } from '../../lib/botStyle';
 import { compressImage, imageSize } from '../../lib/image';
 import { parseInviteCode } from '../../lib/invite';
 import { limitsFor, PLANS, PREMIUM_NAME, validateUsername } from '../../lib/premium';
+import { isLila, LILA_NAME } from '../../lib/lila';
 import { inlineUpload } from '../../lib/uploads';
 import type {
   AccessCode,
@@ -99,6 +100,7 @@ import type {
   MessageKind,
   PremiumPlan,
   PremiumTier,
+  CodeTier,
   Presence,
   ProfilePatch,
   Relationship,
@@ -144,6 +146,7 @@ function normUser(id: ID, d: DocumentData): UserDoc {
     customStatus: text(d.customStatus),
     premium,
     premiumSince: d.premiumSince == null ? null : num(d.premiumSince) || null,
+    lilaSince: d.lilaSince == null ? null : num(d.lilaSince) || null,
     badges,
     bot: false,
     createdAt: num(d.createdAt),
@@ -417,6 +420,7 @@ export class FirebaseBackend implements Backend {
       customStatus: d.customStatus,
       premium: d.premium,
       premiumSince: d.premiumSince,
+      lilaSince: d.lilaSince ?? null,
       badges: d.badges,
       bot: false,
       createdAt: d.createdAt,
@@ -1140,7 +1144,7 @@ export class FirebaseBackend implements Backend {
   async updateMe(patch: ProfilePatch): Promise<Me> {
     const uid = this.requireUid();
     const cur = this.myDoc();
-    const lim = limitsFor(cur.premium);
+    const lim = limitsFor(cur.premium, isLila(cur));
     const userPatch: Partial<UserDoc> = {};
     if (patch.displayName !== undefined) {
       const v = patch.displayName.trim();
@@ -1220,10 +1224,9 @@ export class FirebaseBackend implements Backend {
 
   async uploadFile(file: File | Blob, purpose: UploadPurpose): Promise<Attachment> {
     const uid = this.requireUid();
-    const tier = this.myDoc().premium;
-    if (!config.firebaseStorage) return inlineUpload(file, purpose, tier, { maxRawBytes: 500 * 1024, maxGifBytes: 500 * 1024 });
+    const lim = limitsFor(this.myDoc().premium, isLila(this.myDoc()));
+    if (!config.firebaseStorage) return inlineUpload(file, purpose, lim, { maxRawBytes: 500 * 1024, maxGifBytes: 500 * 1024 });
 
-    const lim = limitsFor(tier);
     if (file.size > lim.maxUploadBytes) throw new ApiError(`Files can be up to ${Math.round(lim.maxUploadBytes / (1 << 20))} MB on your plan`);
     const name = file instanceof File ? file.name : `${purpose}.bin`;
     let blob: Blob = file;
@@ -1540,7 +1543,7 @@ export class FirebaseBackend implements Backend {
     const content = input.content.trim();
     const attachments = input.attachments ?? [];
     if (!content && attachments.length === 0) throw new ApiError('Message is empty');
-    const lim = limitsFor(this.myDoc().premium);
+    const lim = limitsFor(this.myDoc().premium, isLila(this.myDoc()));
     if (content.length > lim.maxMessageLength) {
       throw new ApiError(`Messages can be up to ${lim.maxMessageLength.toLocaleString()} characters${lim.maxMessageLength < 4000 ? ` (4,000 with ${PREMIUM_NAME})` : ''}`);
     }
@@ -1562,7 +1565,7 @@ export class FirebaseBackend implements Backend {
     const ch = this.ch(channelId);
     const next = content.trim();
     if (!next) throw new ApiError('Message is empty');
-    const lim = limitsFor(this.myDoc().premium);
+    const lim = limitsFor(this.myDoc().premium, isLila(this.myDoc()));
     if (next.length > lim.maxMessageLength) throw new ApiError(`Messages can be up to ${lim.maxMessageLength} characters`);
     const ref = doc(this.msgs(ch), messageId);
     return this.guard(async () => {
@@ -1911,7 +1914,7 @@ export class FirebaseBackend implements Backend {
 
   // ── Surge codes ───────────────────────────────────────
 
-  async redeemCode(raw: string): Promise<{ tier: Exclude<PremiumTier, 'none'> }> {
+  async redeemCode(raw: string): Promise<{ tier: CodeTier }> {
     const uid = this.requireUid();
     const code = raw.toUpperCase().replace(/[^A-Z0-9]/g, '');
     if (code.length < 9 || code.length > 10) throw new ApiError('Codes are 9 or 10 letters and numbers.');
@@ -1924,10 +1927,16 @@ export class FirebaseBackend implements Backend {
       if (c.usedBy) throw new ApiError(c.usedBy === uid ? "You've already used that code." : 'That code has already been used.');
       if (num(c.expiresAt) <= Date.now()) throw new ApiError('That code has expired.');
       if (Array.isArray(c.allowedUids) && c.allowedUids.length && !c.allowedUids.includes(uid)) throw new ApiError("That code is for someone else's account.");
-      const tier: Exclude<PremiumTier, 'none'> = c.tier === 'full' ? 'full' : 'basic';
       const now = Date.now();
       const batch = writeBatch(this.fs);
       batch.update(ref, { usedBy: uid, usedAt: now });
+      if (c.tier === 'lila') {
+        if (isLila(this.myDoc())) throw new ApiError(`You're already a ${LILA_NAME}. Save the code for someone else.`);
+        batch.update(doc(this.fs, 'users', uid), { lilaSince: now, redeemedCode: code });
+        await batch.commit();
+        return { tier: 'lila' };
+      }
+      const tier: Exclude<PremiumTier, 'none'> = c.tier === 'full' ? 'full' : 'basic';
       batch.update(doc(this.fs, 'users', uid), { premium: tier, premiumSince: this.myDoc().premiumSince ?? now, redeemedCode: code });
       await batch.commit();
       return { tier };
@@ -1996,7 +2005,7 @@ export class FirebaseBackend implements Backend {
         const c = d.data();
         return {
           code: d.id,
-          tier: c.tier === 'full' ? 'full' : 'basic',
+          tier: c.tier === 'full' || c.tier === 'lila' ? c.tier : 'basic',
           expiresAt: num(c.expiresAt),
           allowedUids: Array.isArray(c.allowedUids) ? c.allowedUids : [],
           createdBy: text(c.createdBy),

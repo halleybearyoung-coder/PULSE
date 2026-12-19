@@ -8,6 +8,8 @@ export type Presence = 'online' | 'idle' | 'dnd' | 'offline';
 export type StatusSetting = 'online' | 'idle' | 'dnd' | 'invisible';
 /** Premium ("Surge") tier. */
 export type PremiumTier = 'none' | 'basic' | 'full';
+/** What a developer code gives: a Surge plan, or Lila Bringhurst (see lib/lila.ts). */
+export type CodeTier = Exclude<PremiumTier, 'none'> | 'lila';
 export type Badge = 'premium' | 'early' | 'staff' | 'bot' | 'owner' | 'verified';
 
 /** Public profile: what other people can see. */
@@ -28,6 +30,8 @@ export interface User {
   customStatus: string;
   premium: PremiumTier;
   premiumSince: number | null;
+  /** Lila Bringhurst since (from a developer code), or missing / null. */
+  lilaSince?: number | null;
   badges: Badge[];
   bot: boolean;
   createdAt: number;
@@ -76,7 +80,7 @@ export interface Server {
 /** A Surge code made with the developer panel's generator. */
 export interface AccessCode {
   code: string;
-  tier: Exclude<PremiumTier, 'none'>;
+  tier: CodeTier;
   expiresAt: number;
   /** Empty = anyone with the code. */
   allowedUids: ID[];

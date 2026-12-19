@@ -10,6 +10,7 @@ import { isBotChannel } from '../lib/pulseBot';
 import { decideApproval } from '../state/pulse';
 import { cls, formatBytes } from '../lib/format';
 import { limitsFor, PREMIUM_NAME } from '../lib/premium';
+import { isLila } from '../lib/lila';
 import { notifyTyping, openModal, sendMessage, setReplyingTo } from '../state/actions';
 import { channelLabel, toast, useStore } from '../state/store';
 import type { Attachment, ID, User } from '../types';
@@ -53,7 +54,7 @@ export function Composer({ channelId }: { channelId: ID }) {
   const [caret, setCaret] = useState(0);
   const ta = useRef<HTMLTextAreaElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
-  const limits = limitsFor(me.premium);
+  const limits = limitsFor(me.premium, isLila(me));
 
   // Switch drafts when the channel changes.
   useEffect(() => {
@@ -194,7 +195,7 @@ export function Composer({ channelId }: { channelId: ID }) {
     if (!content && attachments.length === 0) return;
     if (content.length > limits.maxMessageLength) {
       toast(
-        me.premium === 'none'
+        me.premium === 'none' && limits.maxMessageLength < 4000
           ? `Your message is over ${limits.maxMessageLength.toLocaleString()} characters. Get ${PREMIUM_NAME} to send up to 4,000.`
           : `Messages can be up to ${limits.maxMessageLength.toLocaleString()} characters.`,
         'error',

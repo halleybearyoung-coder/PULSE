@@ -14,7 +14,8 @@ import { confirmAction, discardFailed, openModal, run, sendMessage, setReplyingT
 import { mentionsMe, useStore, type UIMessage } from '../state/store';
 import type { Attachment, SearchInfo, User } from '../types';
 import { EmojiPicker } from './EmojiPicker';
-import { Avatar, VerifiedMark } from './ui';
+import { Avatar, NameMarks } from './ui';
+import { isLila } from '../lib/lila';
 
 export function useMdContext(): MdContext {
   const users = useStore((s) => s.users);
@@ -148,10 +149,10 @@ export const MessageItem = memo(function MessageItem({
         <div className="msg-body">
           {!grouped && (
             <div className="msg-head">
-              <span className="author" role="button" onClick={(e) => author && openProfileAt(author.id, e.currentTarget, serverId)}>
+              <span className={cls('author', isLila(author) && 'lila-name')} role="button" onClick={(e) => author && openProfileAt(author.id, e.currentTarget, serverId)}>
                 {name}
               </span>
-              <VerifiedMark user={author} />
+              <NameMarks user={author} />
               {author?.bot && <span className="tag">BOT</span>}
               {author && author.premium !== 'none' && (
                 <span className="premium-mark" data-tip={`${PREMIUM_NAME} subscriber`}>

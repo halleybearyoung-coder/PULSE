@@ -14,9 +14,14 @@ service cloud.firestore {
     function textOf(v, min, max) { return v is string && v.size() >= min && v.size() <= max; }
     function optImage(v, max) { return v == null || (v is string && v.size() <= max); }
 
-    function myTier() { return get(/databases/$(database)/documents/users/$(me())).data.premium; }
-    // 2,000 characters, or 4,000 with any premium tier.
-    function lengthOk(c) { return c is string && (c.size() <= 2000 || (c.size() <= 4000 && myTier() != 'none')); }
+    function myUser() { return get(/databases/$(database)/documents/users/$(me())).data; }
+    function myTier() { return myUser().premium; }
+    // 2,000 characters, 3,000 for a Lila Bringhurst, or 4,000 with any premium tier.
+    function lengthOk(c) {
+      return c is string && (c.size() <= 2000
+        || (c.size() <= 3000 && myUser().get('lilaSince', null) != null)
+        || (c.size() <= 4000 && myTier() != 'none'));
+    }
     function nowMs() { return request.time.toMillis(); }
     // The app's developer: an admins/{uid} doc that only exists if you made it in the Firebase console.
     function isAdmin() { return signedIn() && exists(/databases/$(database)/documents/admins/$(me())); }
@@ -39,7 +44,15 @@ service cloud.firestore {
     function redeemsCode(d) {
       let before = get(/databases/$(database)/documents/accessCodes/$(d.redeemedCode)).data;
       let after = getAfter(/databases/$(database)/documents/accessCodes/$(d.redeemedCode)).data;
-      return before.usedBy == null && after.usedBy == me() && d.premium == before.tier && d.premiumSince is int;
+      return before.tier in ['basic', 'full'] && before.usedBy == null && after.usedBy == me() && d.premium == before.tier && d.premiumSince is int;
+    }
+    // Lila Bringhurst (red checkmark): only with an unused 'lila' code, used up in the same write.
+    function redeemsLila(d) {
+      let before = get(/databases/$(database)/documents/accessCodes/$(d.redeemedCode)).data;
+      let after = getAfter(/databases/$(database)/documents/accessCodes/$(d.redeemedCode)).data;
+      return before.tier == 'lila' && before.usedBy == null && after.usedBy == me()
+        && resource.data.get('lilaSince', null) == null
+        && d.lilaSince is int && d.lilaSince > nowMs() - 600000 && d.lilaSince < nowMs() + 600000;
     }
     function ownsUsername(d) {
       return getAfter(/databases/$(database)/documents/usernames/$(d.username)).data.uid == me();
@@ -54,15 +67,17 @@ service cloud.firestore {
         && request.resource.data.premium == 'none'
         && request.resource.data.premiumSince == null
         && request.resource.data.badges.size() == 0
+        && request.resource.data.get('lilaSince', null) == null
         && request.resource.data.bot == false;
-      // Premium, badges and ids can only be changed from the Firebase console (or a trusted
+      // Premium, Lila Bringhurst, badges and ids can only be changed from the Firebase console (or a trusted
       // backend like the Stripe extension) — never by the user themselves.
       allow update: if signedIn() && me() == uid && (
-        (!changed().hasAny(['id', 'premium', 'premiumSince', 'badges', 'bot', 'createdAt', 'redeemedCode'])
+        (!changed().hasAny(['id', 'premium', 'premiumSince', 'lilaSince', 'badges', 'bot', 'createdAt', 'redeemedCode'])
           && validUser(request.resource.data)
           && (!changed().hasAny(['username']) || ownsUsername(request.resource.data)))
         // Premium only by redeeming an unused developer code, in the same write that uses it up.
         || (onlyChanged(['premium', 'premiumSince', 'redeemedCode']) && redeemsCode(request.resource.data))
+        || (onlyChanged(['lilaSince', 'redeemedCode']) && redeemsLila(request.resource.data))
       );
 
       // Friend list. Each person has their own copy: A→B "outgoing" + B→A "incoming", both
@@ -182,7 +197,7 @@ service cloud.firestore {
       allow create: if isAdmin()
         && code.matches('^[A-Z0-9]{9,10}$')
         && request.resource.data.keys().hasOnly(['tier', 'expiresAt', 'allowedUids', 'createdBy', 'createdAt', 'usedBy', 'usedAt', 'revoked'])
-        && request.resource.data.tier in ['basic', 'full']
+        && request.resource.data.tier in ['basic', 'full', 'lila']
         && request.resource.data.expiresAt is int
         && request.resource.data.allowedUids is list
         && request.resource.data.createdBy == me()

@@ -486,7 +486,7 @@ export class MockBackend implements Backend, DemoAuth {
 
   async uploadFile(file: File | Blob, purpose: UploadPurpose): Promise<Attachment> {
     const uid = this.requireUid();
-    return inlineUpload(file, purpose, this.read().users[uid].premium);
+    return inlineUpload(file, purpose, limitsFor(this.read().users[uid].premium));
   }
 
   // ── servers ───────────────────────────────────────────

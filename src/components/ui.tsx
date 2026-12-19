@@ -4,6 +4,7 @@ import { createPortal } from 'react-dom';
 import { colorFor, initials } from '../lib/id';
 import { cls, formatShortDate } from '../lib/format';
 import { PREMIUM_NAME } from '../lib/premium';
+import { isLila, LILA_NAME, LILA_RED } from '../lib/lila';
 import { showList } from '../state/actions';
 import { useStore } from '../state/store';
 import type { Badge, Presence, Server, User } from '../types';
@@ -65,10 +66,30 @@ export function ServerIcon({ server, size = 48 }: { server: Pick<Server, 'id' | 
 /** The blue verified check. Only Firebase itself can give someone the 'verified' badge. */
 export function VerifiedMark({ user, size = 16 }: { user: Pick<User, 'badges'> | undefined | null; size?: number }) {
   if (!user?.badges?.includes('verified')) return null;
+  return <CheckMark color="#1d9bf0" label="Verified" size={size} />;
+}
+
+/** The red Lila Bringhurst check (from a developer code). */
+export function LilaMark({ user, size = 16 }: { user: Pick<User, 'lilaSince'> | undefined | null; size?: number }) {
+  if (!isLila(user)) return null;
+  return <CheckMark color={LILA_RED} label={LILA_NAME} size={size} className="lila-mark" />;
+}
+
+/** Every check that goes after a name: Verified (blue) and Lila Bringhurst (red). */
+export function NameMarks({ user, size = 16 }: { user: Pick<User, 'badges' | 'lilaSince'> | undefined | null; size?: number }) {
   return (
-    <span className="verified-mark" data-tip="Verified" aria-label="Verified" role="img">
+    <>
+      <VerifiedMark user={user} size={size} />
+      <LilaMark user={user} size={size} />
+    </>
+  );
+}
+
+function CheckMark({ color, label, size, className }: { color: string; label: string; size: number; className?: string }) {
+  return (
+    <span className={cls('verified-mark', className)} data-tip={label} aria-label={label} role="img">
       <svg width={size} height={size} viewBox="0 0 16 16" aria-hidden="true">
-        <rect width="16" height="16" rx="3.5" fill="#1d9bf0" />
+        <rect width="16" height="16" rx="3.5" fill={color} />
         <path d="M4.2 8.3 6.9 11 11.9 5.4" fill="none" stroke="#fff" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
       </svg>
     </span>
@@ -76,7 +97,7 @@ export function VerifiedMark({ user, size = 16 }: { user: Pick<User, 'badges'> |
 }
 
 export function BadgeIcons({ user, serverOwner }: { user: User; serverOwner?: boolean }) {
-  const badges: { key: Badge; icon: ReactNode; label: string }[] = [];
+  const badges: { key: Badge | 'lila'; icon: ReactNode; label: string }[] = [];
   if (serverOwner) badges.push({ key: 'owner', icon: <Crown size={16} />, label: 'Server Owner' });
   for (const b of user.badges) {
     if (b === 'premium')
@@ -85,6 +106,7 @@ export function BadgeIcons({ user, serverOwner }: { user: User; serverOwner?: bo
     if (b === 'bot') badges.push({ key: b, icon: <Bot size={16} />, label: 'Bot' });
     if (b === 'verified') badges.push({ key: b, icon: <VerifiedMark user={user} />, label: 'Verified' });
   }
+  if (isLila(user)) badges.push({ key: 'lila', icon: <LilaMark user={user} />, label: `${LILA_NAME} since ${formatShortDate(user.lilaSince!)}` });
   if (!badges.length) return null;
   return (
     <div className="badges">

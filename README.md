@@ -58,6 +58,7 @@ This packs the whole app (HTML, styles and all JavaScript) into one self-contain
 | **CARL BOT** | A helper bot in everyone's direct messages, powered by Gemini through Firebase AI Logic (no API key in the site's code) |
 | **Developer panel** | Surge codes (9–10 characters, with expiry dates, optionally for specific usernames), and private chats that only people with a code made for them can join |
 | **Surge (premium)** | 2 tiers; perks: banner, two-colour profile theme, GIF avatar, 4k-char messages, bigger uploads, 1080p60 screen share, badge |
+| **Lila Bringhurst** | A status only the developer gives out, with one-time codes (Settings → Codes & private chats → Plan: Lila Bringhurst). Red checkmark next to your name, red profile background, red name in chats, optional red app theme, 3,000-character messages, GIF avatar. Rename it in `src/lib/lila.ts` |
 
 ## Connecting your own server instead (optional)
 

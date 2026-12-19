@@ -7,18 +7,23 @@ import { callUser, confirmAction, openDM, openModal, run } from '../state/action
 import { set, useStore } from '../state/store';
 import type { User } from '../types';
 import { useMdContext } from './MessageItem';
-import { Avatar, BadgeIcons, Popover, VerifiedMark } from './ui';
+import { Avatar, BadgeIcons, Popover, NameMarks } from './ui';
+import { isLila, LILA_RED } from '../lib/lila';
 
-export function profileTheme(user: Pick<User, 'premium' | 'themeColors' | 'accentColor' | 'bannerUrl'>): { banner: CSSProperties; card: CSSProperties; themed: boolean } {
-  const themed = user.premium === 'full' && !!user.themeColors;
+/** Surge's two-colour theme wins if you picked one; otherwise Lila Bringhursts get a red profile. */
+export function profileTheme(user: Pick<User, 'premium' | 'themeColors' | 'accentColor' | 'bannerUrl' | 'lilaSince'>): {
+  banner: CSSProperties;
+  card: CSSProperties;
+  themed: boolean;
+} {
+  const surge = user.premium === 'full' && !!user.themeColors;
+  const colors: [string, string] | null = surge ? user.themeColors! : isLila(user) ? [LILA_RED, '#5a0710'] : null;
   const banner: CSSProperties =
     user.premium === 'full' && user.bannerUrl
       ? { backgroundImage: `url(${user.bannerUrl})`, backgroundSize: 'cover', backgroundPosition: 'center' }
-      : { background: themed ? user.themeColors![0] : user.accentColor };
-  const card: CSSProperties = themed
-    ? ({ '--theme-a': user.themeColors![0], '--theme-b': user.themeColors![1] } as CSSProperties)
-    : {};
-  return { banner, card, themed };
+      : { background: colors ? colors[0] : user.accentColor };
+  const card: CSSProperties = colors ? ({ '--theme-a': colors[0], '--theme-b': colors[1] } as CSSProperties) : {};
+  return { banner, card, themed: !!colors };
 }
 
 export function ProfileBody({ user, variant, serverId }: { user: User; variant: 'popover' | 'panel' | 'preview'; serverId?: string }) {
@@ -43,7 +48,7 @@ export function ProfileBody({ user, variant, serverId }: { user: User; variant: 
       <div className="profile-inner">
         <div className="profile-names">
           <h3>
-            {user.displayName} <VerifiedMark user={user} size={18} />
+            {user.displayName} <NameMarks user={user} size={18} />
           </h3>
           <div className="profile-handle">
             <span>{user.username}</span>

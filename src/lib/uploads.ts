@@ -1,9 +1,9 @@
 import { ApiError } from '../api/errors';
 import type { UploadPurpose } from '../api/backend';
-import type { Attachment, PremiumTier } from '../types';
+import type { Attachment } from '../types';
 import { newId } from './id';
 import { compressImage, readAsDataUrl } from './image';
-import { limitsFor } from './premium';
+import type { Limits } from './premium';
 
 /**
  * Turn a file into an inline data-URL attachment, shrinking images so they fit in a
@@ -12,11 +12,10 @@ import { limitsFor } from './premium';
 export async function inlineUpload(
   file: File | Blob,
   purpose: UploadPurpose,
-  tier: PremiumTier,
+  lim: Limits,
   { maxRawBytes = 700 * 1024, maxGifBytes = 1.2 * (1 << 20) }: { maxRawBytes?: number; maxGifBytes?: number } = {},
 ): Promise<Attachment> {
   const name = file instanceof File ? file.name : `${purpose}.bin`;
-  const lim = limitsFor(tier);
   if (file.size > lim.maxUploadBytes) throw new ApiError(`Files can be up to ${Math.round(lim.maxUploadBytes / (1 << 20))} MB on your plan`);
 
   if (file.type.startsWith('image/')) {

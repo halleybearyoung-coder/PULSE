@@ -2,7 +2,7 @@ import { create } from 'zustand';
 import type { GatewayStatus } from '../api/backend';
 import type { Channel, ChannelType, GatewayEvent, ID, Me, Message, Relationship, Server, User, VoiceState } from '../types';
 
-export type SettingsTab = 'account' | 'profile' | 'premium' | 'voice' | 'notifications' | 'demo' | 'developer';
+export type SettingsTab = 'account' | 'profile' | 'premium' | 'lila' | 'voice' | 'notifications' | 'demo' | 'developer';
 
 export type Modal =
   | { kind: 'addServer' }

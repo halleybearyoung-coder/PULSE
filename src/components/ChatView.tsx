@@ -11,7 +11,7 @@ import { Composer } from './Composer';
 import { MemberList } from './MemberList';
 import { MessageItem, useMdContext } from './MessageItem';
 import { ProfileBody } from './ProfileCard';
-import { Avatar, IconButton, MobileBack, Spinner, VerifiedMark } from './ui';
+import { Avatar, IconButton, MobileBack, Spinner, NameMarks } from './ui';
 
 export function ChatView({ channelId }: { channelId: ID }) {
   const ch = useStore((s) => s.channels[channelId]);
@@ -67,7 +67,7 @@ export function ChatView({ channelId }: { channelId: ID }) {
             <h1 className="truncate" role="button" onClick={(e) => showProfile(partner.id, { x: e.clientX, y: e.clientY + 16 })}>
               {partner.displayName}
             </h1>
-            <VerifiedMark user={partner} size={18} />
+            <NameMarks user={partner} size={18} />
             {partner.bot && <span className="tag">BOT</span>}
           </>
         ) : (
@@ -264,7 +264,7 @@ function ChannelIntro({ channelId }: { channelId: ID }) {
       <div className="channel-intro">
         <Avatar user={partner} size={80} />
         <h2>
-          {partner.displayName} <VerifiedMark user={partner} size={22} />
+          {partner.displayName} <NameMarks user={partner} size={22} />
         </h2>
         <h4>{partner.username}</h4>
         <p>

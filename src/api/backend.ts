@@ -12,6 +12,7 @@ import type {
   Message,
   PremiumPlan,
   PremiumTier,
+  CodeTier,
   ProfilePatch,
   SearchInfo,
   Server,
@@ -51,7 +52,8 @@ export interface Backend {
   /** Add a password to a Google-only account so it can also sign in with email + password. */
   setPassword?(password: string): Promise<void>;
   /** Turn a Surge code from the developer into premium. */
-  redeemCode?(code: string): Promise<{ tier: Exclude<PremiumTier, 'none'> }>;
+  /** Surge or Lila Bringhurst, whichever the code is for. */
+  redeemCode?(code: string): Promise<{ tier: CodeTier }>;
   /** Developer panel (only works for admins). */
   readonly dev?: DevTools;
   /** Gemini with tools (function calling), for the PULSE bot. Firebase only. */
@@ -152,7 +154,7 @@ export interface DevTools {
    * The code is kept in Firebase; Firebase's rules do the comparing, never this website.
    */
   checkSecretCode(digits: string): Promise<boolean>;
-  generateSurgeCodes(input: { tier: Exclude<PremiumTier, 'none'>; expiresAt: number; count: number; length: number; usernames: string[] }): Promise<string[]>;
+  generateSurgeCodes(input: { tier: CodeTier; expiresAt: number; count: number; length: number; usernames: string[] }): Promise<string[]>;
   listSurgeCodes(): Promise<AccessCode[]>;
   revokeSurgeCode(code: string): Promise<void>;
   createPrivateChat(name: string): Promise<Server>;

@@ -110,6 +110,38 @@ h5 {
 
 .verified-mark { display: inline-flex; align-items: center; flex: none; vertical-align: -2px; margin-left: 2px; }
 h2 .verified-mark, h3 .verified-mark { vertical-align: -1px; }
+
+/* ── Lila Bringhurst (red checkmark, red profile, red name, red theme) ── */
+.msg-head .author.lila-name { color: #ff5a5f; }
+.lila-hero {
+  background: linear-gradient(135deg, #e0262f 0%, #8a0c16 100%);
+  border-radius: 16px;
+  padding: 32px;
+  text-align: center;
+  color: #fff;
+  margin-bottom: 24px;
+}
+.lila-hero .verified-mark svg rect { fill: #fff; }
+.lila-hero .verified-mark svg path { stroke: #e0262f; }
+.settings-content .lila-hero h2 { font-size: 34px; margin: 10px 0 8px; }
+.lila-hero p { opacity: 0.92; max-width: 460px; margin: 0 auto; }
+.lila-perks { list-style: none; padding: 0; margin: 0 0 20px; display: flex; flex-direction: column; gap: 10px; }
+.lila-perks li { display: flex; gap: 8px; align-items: center; color: var(--text-2); font-size: 14px; }
+.lila-perks li svg { color: #ff5a5f; flex-shrink: 0; }
+.lila-only { margin-left: auto; font-size: 11px; font-weight: 700; color: #ff8a8f; background: rgba(224, 38, 47, 0.14); padding: 2px 8px; border-radius: 10px; white-space: nowrap; }
+.code-row .code-lila { color: #ff5a5f; font-weight: 600; }
+
+:root[data-theme='lila'] {
+  --bg-rail: #100809;
+  --bg-side: #170c0e;
+  --bg-main: #1d1012;
+  --bg-elev: #26151a;
+  --bg-input: #2e1a1f;
+  --accent: #e0262f;
+  --accent-hover: #f0444c;
+  --accent-soft: rgba(224, 38, 47, 0.16);
+  --ring: var(--bg-side);
+}
 .dm-name { display: flex; align-items: center; gap: 4px; min-width: 0; }
 .ephemeral-note { display: flex; align-items: center; gap: 4px; font-size: 12px; color: var(--text-3, var(--text-2)); margin-top: 2px; }
 .command-row b { min-width: 64px; color: var(--text); }
@@ -216,6 +248,8 @@ h2 .verified-mark, h3 .verified-mark { vertical-align: -1px; }
 .btn.danger-ghost { background: transparent; color: var(--danger); }
 .btn.danger-ghost:hover { background: rgba(240, 71, 92, 0.12); }
 .btn.premium { background: var(--premium); }
+.btn.lila { background: linear-gradient(135deg, #e0262f, #8a0c16); color: #fff; }
+.btn.lila:not(:disabled):hover { filter: brightness(1.1); }
 .btn.small { height: 32px; padding: 0 12px; font-size: 13px; }
 .btn.full { width: 100%; }
 .btn.grow { flex: 1; }
